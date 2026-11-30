@@ -304,9 +304,9 @@ identification only.
 ## Citation
 
 ```bibtex
-@misc{<cite_key>,
-  title  = {<paper title>},
-  author = {<authors>},
+@misc{PhysiOmniDuplex-Bench,
+   title   = {PhysiOmniDuplex-Bench:A benchmark for embodied interactive agents in real-world physical environments},
+   author   = {AgiBot},
   year   = {2026},
   url    = {https://github.com/AgibotTech/PhysiOmniDuplex-Bench}
 }
