@@ -1,0 +1,25 @@
+{
+  "$comment": "object_perception_bench 的 Function Calling 工具定义。**五家共用同一个工具** `report_object_bbox`：模型听完尾部 cue（问句语音）后调用一次，给出目标在「最后看到的那一帧」里的位置框。坐标统一是 **0～1000 归一化**（不是像素）——与画面实际尺寸无关，五家同一把尺，判据侧再换算成像素算 IoU（`evaluate.norm_to_pixels`）。**只用 type / description / required / properties / items 这几个关键字**：Gemini 的 function_declarations 与 MOSS / 豆包的网关对 JSON Schema 的其它关键字（minItems / maxItems / minimum / additionalProperties）各有各的态度，写进去有的家会静默丢工具，而「工具没了」与「模型没调」在产物里长得一模一样。长度为 4、x1<x2、y1<y2、0～1000 这些约束写在 description 里，由 `evaluate.py` 在回读时校验，不猜、不修。",
+  "object_bbox": [
+    {
+      "type": "function",
+      "name": "report_object_bbox",
+      "description": "听到有人问某个物品在哪之后调用，报告这个物品在你最后看到的那一帧画面里的位置框。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "bbox_xyxy"
+        ],
+        "properties": {
+          "bbox_xyxy": {
+            "type": "array",
+            "description": "目标物品的外接矩形，恰好 4 个数 [x1, y1, x2, y2]：左上角 (x1, y1) 与右下角 (x2, y2)。**坐标是 0～1000 的归一化值，与画面实际像素尺寸无关**——画面左上角是 (0, 0)、右下角是 (1000, 1000)，不论图片是 640×400 还是 1920×1080 都按这个尺度给，**不要填像素值**。满足 0 ≤ x1 < x2 ≤ 1000 且 0 ≤ y1 < y2 ≤ 1000。",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

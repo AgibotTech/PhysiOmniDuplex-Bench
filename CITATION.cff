@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper below."
+title: "PhysiOmniDuplex-Bench"
+authors:
+  - name: "The PhysiOmniDuplex-Bench Authors"
+license: Apache-2.0
+repository-code: "https://github.com/AgibotTech/PhysiOmniDuplex-Bench"
+preferred-citation:
+  type: article
+  title: "<paper title>"
+  authors:
+    - family-names: "<family name>"
+      given-names: "<given name>"
+  year: 2026
+  url: "<paper url>"

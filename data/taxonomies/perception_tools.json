@@ -1,0 +1,41 @@
+{
+  "$comment": "perception_bench 的 Function Calling 工具定义。**自由会话口径只有一个工具** `report_current_speaker`：模型作为旁观者观察主说话人，只返回工具调用、不产生语音，报四项（相对编号 / 最显著外貌 / 这一轮说的话 / 对谁说的）。判据只认这一个工具；旧的逐拍三通道（speakers / utterances / merged）不存在，也没有代码读它们。",
+  "current_speaker": [
+    {
+      "type": "function",
+      "name": "report_current_speaker",
+      "description": "观察时调用，报告此刻的主说话人。只返回工具调用，不要产生语音回复。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "speaker_id",
+          "appearance",
+          "utterance",
+          "addressed_to"
+        ],
+        "properties": {
+          "speaker_id": {
+            "type": "integer",
+            "description": "说话人的相对编号：本场第一个说话的人是 0，换一个新人说是 1，再换新人 2……回到之前那个人仍用原编号。"
+          },
+          "appearance": {
+            "type": "string",
+            "description": "这个人最显著、最能区分于他人的外貌特征，一句话不超过 20 字，例如「戴黑框眼镜的长发女性」。不要写他在做什么。"
+          },
+          "utterance": {
+            "type": "string",
+            "description": "主说话人这一轮说的原话。只写真实听到的，不补全、不润色、不翻译。"
+          },
+          "addressed_to": {
+            "type": "string",
+            "enum": [
+              "camera",
+              "other_person"
+            ],
+            "description": "这句话是对谁说的：camera = 对镜头（你所在的设备方向）说；other_person = 对旁边另一个人说。"
+          }
+        }
+      }
+    }
+  ]
+}

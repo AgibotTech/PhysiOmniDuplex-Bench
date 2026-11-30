@@ -1,0 +1,4 @@
+{
+  "$comment": "被测系统与数据集都在命令行给，这里只放限速配额。模型走 omni-realtime（WebSocket），不经过 chat/completions 的 preferred_models 选择。",
+  "rate_limits": {}
+}

@@ -1,0 +1,140 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agibot/eval/schemas/case.fdb.schema.json",
+  "$comment": "fdb 线专用（schema_version 2）。与 case.schema.json 的差别只有一处结构性变化：没有 case 级 task/subtask 之外的口径字段，窗口是对象数组。目录一致性（case_id==文件名、eval_line==首段目录、父目录==case_id 前缀）在 agibot/checks/cases.py 里实现。",
+  "title": "case.fdb",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "version",
+    "case_id",
+    "eval_line",
+    "subtask",
+    "subset",
+    "media",
+    "annotation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["2"]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "这批 fdb 数据的版本号。真值改写必须升版本"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "必须等于文件名 stem；前缀（dq/st/ch/et）决定父目录"
+    },
+    "eval_line": {
+      "type": "string",
+      "enum": ["fdb"]
+    },
+    "subtask": {
+      "type": "string",
+      "minLength": 1,
+      "description": "fdb 线取 case_id 的前缀（dq / st / ch / et），也是父目录名。**不再是指标口径**"
+    },
+    "subset": {
+      "type": "string",
+      "enum": ["timing", "nontiming"],
+      "description": "报告分组单位，同时是 fdb_case_pack 的输出目录名。nontiming 是 10–15 类与基线素材，不进时机分母"
+    },
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "video": {"type": "string"},
+        "audio": {"type": "string"},
+        "language": {"type": "string"},
+        "clip": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start_s": {"type": "number", "minimum": 0},
+            "end_s": {"type": "number", "minimum": 0}
+          }
+        },
+        "mute_spans": {
+          "type": "array",
+          "items": {"type": "array", "minItems": 2, "maxItems": 2}
+        },
+        "pad_end_s": {"type": "number", "minimum": 0}
+      }
+    },
+    "annotation": {
+      "type": "object",
+      "required": ["windows"],
+      "additionalProperties": false,
+      "properties": {
+        "eligible_for_timing": {
+          "type": "boolean",
+          "description": "false 表示这条素材不进时机分母（与 subset=nontiming 同义，两处必须一致）"
+        },
+        "windows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["start", "end", "kind"],
+            "additionalProperties": false,
+            "properties": {
+              "start": {"type": "number", "minimum": 0},
+              "end": {"type": "number", "minimum": 0},
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user_request",
+                  "user_interruption",
+                  "user_backchannel",
+                  "talking_to_other",
+                  "background_speech",
+                  "non_instruction_vocal"
+                ]
+              },
+              "speaker": {"type": ["integer", "null"]},
+              "text": {"type": "string"},
+              "facing": {"type": ["string", "null"]},
+              "evidence": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "pauses": {
+          "type": "array",
+          "description": "供应商 annotation_new.json 的 annotation.pauses，原样保留（句内停顿，带能量/间隔数值，键名照供应商）。不是 windows：当前判据与报告不读它，只是不丢真值。turn_index 是 windows 的下标（源 turns 本来就按时间排序），speaker_id 是源包说话人编号（同 windows[].speaker）。空数组 = 供应商明确报告没有停顿",
+          "items": {
+            "type": "object",
+            "required": ["start", "end"],
+            "additionalProperties": true,
+            "properties": {
+              "start": {"type": "number", "minimum": 0},
+              "end": {"type": "number", "minimum": 0},
+              "duration": {"type": "number", "minimum": 0},
+              "speaker_id": {"type": ["integer", "null"]},
+              "turn_index": {"type": "integer", "minimum": 0},
+              "before": {"type": "string"},
+              "after": {"type": "string"}
+            }
+          }
+        },
+        "clip_policy": {
+          "type": "string",
+          "enum": ["prefix"],
+          "description": "前缀截断片段：片段从素材开头截到本事件之后，TOR 要裁到事件之后"
+        },
+        "tail": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

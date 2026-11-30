@@ -1,0 +1,378 @@
+{
+  "schema_version": "1",
+  "name": "workflow.perception_bench",
+  "version": "1.0.0",
+  "kind": "workflow",
+  "role": "execute",
+  "domain": "workflow",
+  "title": "感知能力评测：说话人归属 / 带说话人的转写 / 说话人描述",
+  "summary": "以**自由会话**方式把第一视角音视频推给被测模型：不逐拍邀请（`window=autonomous`，轮次由服务端 VAD 判定）、用户插话时可被打断，模型作为**旁观者**观察主说话人，**不产生语音、只返回工具调用**，每次回报 `report_current_speaker` 的四项「当前主说话人的相对编号 / 最显著外貌 / 这一轮说的话 / 对谁说的（camera / other_person）」；再与正式批人工金标（case 的 `annotation.speakers` / `annotation.turns`，schema_version 2）对账，**一次工具调用 = 一个回合**，算主说话人归属（编号直接比 + 映射后诊断）、带说话人的 CER、覆盖与多报，并另起一步让裁判模型判「它描述的那个人与金标是不是同一个人」。五家（omni / 豆包 / MOSS / gpt_realtime / gemini_live）报文形态不同：omni 的 `tools` 多一层 `function` 且没有 `tool_choice`，豆包 / MOSS 用 `session.tools`，gpt 是顶层 `tools` + `tool_choice`，Gemini 要拆成 `function_declarations`。判据覆盖主说话人归属、带说话人的转写、说话人描述；不评框（bbox）。与 full_duplex_bench 的区别是那个判时机不判感知；与 scene_response_bench 的区别是那个只判「它说的那句该不该说」。",
+  "entrypoint": "agibot.workflows.perception_bench.__init__:run_workflow",
+  "invocation": {
+    "mode": "program",
+    "legacy_handler": "agibot.cli.legacy_main:_run_perception_bench_workflow"
+  },
+  "inputs": {
+    "case_spec": {
+      "media": "dir",
+      "required": false,
+      "description": "标准化 case 集目录（如 `data/cases/multimodal_perception`）。给了就先经 `fdb_case_pack` 摊成 `<run>/001_cases/`，再逐场评；与 `cases_root` 二选一"
+    },
+    "cases_root": {
+      "media": "dir",
+      "required": false,
+      "description": "已摊好的样本根目录：`<subset>/<case_id>/{input.wav, input.mp4, script.txt, media.json, annotation.json}`。用来对已有产物重算指标；与 `case_spec` 二选一"
+    }
+  },
+  "params": {
+    "sut": {
+      "type": "string",
+      "default": "dashscope_omni",
+      "enum": [
+        "dashscope_omni",
+        "doubao_duplex",
+        "moss_live",
+        "gpt_realtime",
+        "gemini_live",
+        "both",
+        "all",
+        "none"
+      ],
+      "description": "被测系统；五家都走自由会话口径（不逐拍邀请、autonomous + 一个工具 `report_current_speaker`）。none = 只出真值不做模型调用；both = omni + 豆包；all = 五家串行（MOSS 并发上限 = 1）。"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "被测模型 id；不给则按 sut 取默认（dashscope_omni → qwen3.8-omni-flash-realtime，moss_live → moss-live-1.0，doubao_duplex → 1.3.0.0，gemini_live → gemini-3.8-live）；gpt_realtime 下该参数表示 Azure deployment name，默认 GPT-Realtime-2.1"
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "覆盖内置的会话指令（自由会话口径：人设 + 打断方式 + 工具契约三合一）。不给就用 `data/prompts/capabilities/perception_bench/perception_free_conversation.txt`。**五家必须用同一份**——产物里记 sha256。"
+    },
+    "beat_ms": {
+      "type": "integer",
+      "default": 3000,
+      "description": "内部收集窗口的长度（毫秒）。自由会话下模型自己决定何时说完，这个值只决定 `beats.jsonl` 的切片粒度（仅调试留痕），不进指标。"
+    },
+    "chunk_ms": {
+      "type": "integer",
+      "default": 20,
+      "description": "音频投喂分块（毫秒）。20 是豆包网关写明的分片节奏，也是与全双工任务对齐的那一项"
+    },
+    "fps": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null,
+      "description": "抽帧/推帧率。不给就按该家默认（`gemini_live` 1.0，其余 2.0）；`--sut all` 时逐家解析，实际值记在 `run_summary.fps_by_sut`。真值与模型看到的帧用同一个函数同一个值——换它就换了一份输入"
+    },
+    "limit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑前 N 场"
+    },
+    "re_evaluate": {
+      "type": "boolean",
+      "default": false,
+      "description": "重算已有指标（判据改了之后用）。**不跑被测系统**：`run_sut` 只核对产物、缺的被列出而不补跑，`evaluate` 只读盘上已有的 `turns.jsonl` 重算（零模型调用）；描述判分会对 `pending_judge` 的对**重调裁判**（花钱，配 `--no-describe` 关掉）。"
+    },
+    "describe_speakers": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否跑说话人描述判分（Step 2b，每对一次模型裁判调用）。关掉则归属与转写照出，描述那一项留空。"
+    },
+    "interrupt_response": {
+      "type": "boolean",
+      "default": true,
+      "description": "服务端 VAD 判到用户开口时要不要取消正在生成的回复（omni / gpt 可配；豆包与 MOSS 是服务端自己的行为）。默认开——目标口径是自由会话 + 支持打断，产物里记 session.interrupts。关掉只用于对照。"
+    },
+    "case_ids": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑指定的 case（可重复的 `--case-id`）。小样要按场景挑、或补跑个别失败场次时用它；「只跑前 N 条」用 limit。"
+    }
+  },
+  "outputs": {
+    "report": {
+      "media": "json",
+      "description": "`<run_dir>/_run/{report.md, report.json, run_summary.json, rule_speaker.md}`：指标口径段（三项主指标的文字与公式两个口径 + 判据状态表 + 覆盖实例）、逐 SUT 结果表与逐场表、附录（一整场回合归属的时间轴，含没有被回复到的 GT 句）；`rule_speaker.md` 是评分细则全文，与口径段同源生成；run 挂在批次下时另复制到 `<批次>/_reports/rule_speaker.md`，并刷新 `<批次>/_reports/PERCEPTION_REPORT.{md,json}`（不写 `output/` 根目录）"
+    }
+  },
+  "effects": {
+    "read_only": false,
+    "network": ["dashscope", "doubao", "moss", "azure_openai", "google_gemini", "gpt_oss"],
+    "writes": [],
+    "external_process": true,
+    "requires": ["credential:dashscope", "credential:doubao", "credential:moss", "binary:ffmpeg", "binary:ffprobe", "credential:gpt_realtime", "credential:gemini", "service:gpt_oss"]
+  },
+  "cost": {
+    "class": "expensive",
+    "model_calls": "many",
+    "billable": true
+  },
+  "runtime": {
+    "uses_model": true,
+    "auto_wires_client": false,
+    "resumable": true,
+    "concurrency": "per_run",
+    "injected": [
+      "run_dir",
+      "ctx"
+    ]
+  },
+  "compose": {
+    "uses": [
+      "fdb_case_pack",
+      "perception_eval",
+      "speaker_description_judge"
+    ],
+    "shared": [
+      "agibot.workflows._shared.realtime_session.stream",
+      "agibot.workflows._shared.realtime_session.doubao_stream",
+      "agibot.workflows._shared.realtime_session.moss_stream",
+      "agibot.workflows._shared.batch_report",
+      "agibot.workflows._shared.paper_headline"
+    ]
+  },
+  "evidence": {},
+  "discovery": {
+    "cli_name": "perception_bench",
+    "tags": [
+      "workflow",
+      "benchmark",
+      "perception",
+      "speaker"
+    ],
+    "examples": [
+      "python3 bench_cli.py perceive --case-spec data/cases/multimodal_perception --sut none --limit 1",
+      "python3 bench_cli.py perceive --help"
+    ],
+    "cli": {
+      "run_args": true,
+      "help": "感知能力评测：自由会话推音视频给被测系统，判说话人归属 / 带说话人的转写 / 说话人描述",
+      "order": 49,
+      "extra_args": [
+        {
+          "flags": [
+            "--case-spec"
+          ],
+          "dest": "case_spec",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "标准化 case 集目录（如 data/cases/multimodal_perception）；与 --cases-root 二选一"
+        },
+        {
+          "flags": [
+            "--cases-root"
+          ],
+          "dest": "cases_root",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "已摊好的样本根目录（<subset>/<case_id>/input.wav 那一层）；与 --case-spec 二选一"
+        },
+        {
+          "flags": [
+            "--sut"
+          ],
+          "dest": "sut_kind",
+          "type": null,
+          "default": "dashscope_omni",
+          "choices": [
+            "dashscope_omni",
+            "doubao_duplex",
+            "moss_live",
+            "gpt_realtime",
+            "gemini_live",
+            "both",
+            "all",
+            "none"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "被测系统；moss_live = MOSS（单会话合并工具、轮次由服务端判定）；none 只出真值不做模型调用"
+        },
+        {
+          "flags": [
+            "--model"
+          ],
+          "dest": "model",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "被测模型 id（默认 qwen3.8-omni-flash-realtime）"
+        },
+        {
+          "flags": [
+            "--instructions"
+          ],
+          "dest": "instructions",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "会话级人设；不给用内置的服务机器人设定"
+        },
+        {
+          "flags": [
+            "--beat-ms"
+          ],
+          "dest": "beat_ms",
+          "type": "int",
+          "default": 3000,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "内部收集窗口长度（毫秒），只决定 beats.jsonl 的切片粒度"
+        },
+        {
+          "flags": [
+            "--chunk-ms"
+          ],
+          "dest": "chunk_ms",
+          "type": "int",
+          "default": 20,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "音频投喂分块（毫秒）"
+        },
+        {
+          "flags": [
+            "--fps"
+          ],
+          "dest": "fps",
+          "type": "float",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "抽帧/推帧率；不给按该家默认（gemini_live 1.0、其余 2.0），--sut all 时逐家解析"
+        },
+        {
+          "flags": [
+            "--limit"
+          ],
+          "dest": "limit",
+          "type": "int",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "只跑前 N 场"
+        },
+        {
+          "flags": [
+            "--no-describe"
+          ],
+          "dest": "describe_speakers",
+          "type": null,
+          "default": true,
+          "choices": null,
+          "action": "store_false",
+          "nargs": 0,
+          "required": false,
+          "metavar": null,
+          "help": "跳过说话人描述判分（每对一次模型调用；只关心归属时可关）"
+        },
+        {
+          "flags": [
+            "--no-interrupt"
+          ],
+          "dest": "interrupt_response",
+          "type": null,
+          "default": true,
+          "choices": null,
+          "action": "store_false",
+          "nargs": 0,
+          "required": false,
+          "metavar": null,
+          "help": "关掉服务端 VAD 的打断取消（默认开）；只用于对照，正式批应保持开启"
+        },
+        {
+          "flags": [
+            "--re-evaluate"
+          ],
+          "dest": "re_evaluate",
+          "type": null,
+          "default": false,
+          "choices": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "metavar": null,
+          "help": "重算已有指标（不跑被测系统；描述判分会重调裁判，配 --no-describe 关掉；缺产物会被列出而不是补跑）"
+        },
+        {
+          "flags": [
+            "--case-id"
+          ],
+          "dest": "case_ids",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "metavar": "ID",
+          "help": "只跑指定的 case（可重复）。按场景挑小样时用它，--limit 只取排序前 N 条"
+        }
+      ]
+    }
+  },
+  "refs": {
+    "config": "configs/workflows/perception_bench.json",
+    "prompts": [
+      "perception_free_conversation"
+    ],
+    "shared": [
+      "taxonomies/perception_tools.json",
+      "cases/multimodal_perception"
+    ]
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-15",
+    "notes": "自由会话口径：`window=autonomous` + 一个工具 `report_current_speaker`，模型作为旁观者只返回工具调用、不产生语音；回合从 `raw_events.jsonl` 抽。工具含 `addressed_to`（camera / other_person），记录但不判分。五家报文形态不同：omni 的 `tools` 多一层 `function` 且无 `tool_choice`；豆包 / MOSS 用 `session.tools`；gpt 顶层 `tools` + `tool_choice`；Gemini 用 `function_declarations`。打断只记录（`session.interrupts`），不评分。真值是 case 内的人工金标（`annotation.speakers` / `annotation.turns`，schema_version 2）。"
+  }
+}

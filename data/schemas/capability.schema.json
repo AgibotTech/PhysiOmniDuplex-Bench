@@ -1,0 +1,184 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agibot_dataforge/schemas/capability.schema.json",
+  "$comment": "capability.json 的声明式约束子集（11 §1 schema 方言：不许 $ref / oneOf / anyOf / allOf / if）。校验器和 schema 文件分离的约定见能力平台文档 01_baseline F25。结构性约束（params 的每个键必须是 Param、$open、kind→mode 合法组合、adapter 必须有 dataset、workflow 必须有 compose 等）用校验器支持不了的关键字表达，直接在 agibot/catalog/model.py 里实现并抛 ManifestError；两份的定义必须一致，改一处就要改另一处——`test/agibot/catalog/test_schema.py::test_schema_and_model_agree_on_required_keys` 逐键核对。",
+  "title": "capability.json",
+  "type": "object",
+  "required": [
+    "schema_version", "name", "version", "kind", "role", "domain", "title", "summary",
+    "entrypoint", "invocation", "inputs", "params", "outputs", "effects", "cost", "runtime",
+    "evidence", "discovery", "refs", "lifecycle"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "string", "enum": ["1"]},
+    "name": {
+      "type": "string",
+      "pattern": "^((workflow|tool|agent|adapter|page)\\.)?[a-z][a-z0-9_]*$",
+      "description": "能力名。task 无前缀且等于 CLI 名；其余 kind 带前缀（11 §2.1）"
+    },
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "kind": {"type": "string", "enum": ["task", "tool", "workflow", "agent", "adapter", "page"]},
+    "role": {"type": "string", "enum": ["execute", "verify", "support"]},
+    "domain": {
+      "type": "string",
+      "enum": ["simulation", "evaluation", "workflow"]
+    },
+    "title": {"type": "string", "minLength": 1, "maxLength": 40},
+    "summary": {"type": "string", "minLength": 10, "maxLength": 1000},
+    "entrypoint": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*$"},
+    "api": {"type": ["string", "null"]},
+    "dataset": {"type": ["string", "null"]},
+    "invocation": {
+      "type": "object",
+      "required": ["mode"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"type": "string", "enum": ["run_case", "call", "program", "agent_loop", "adapt", "http"]},
+        "legacy_handler": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*$"}
+      }
+    },
+    "inputs": {"type": "object", "additionalProperties": {"$comment": "Port", "type": "object", "required": ["media", "description"], "additionalProperties": false, "properties": {"media": {"type": "string", "enum": ["text", "json", "audio", "image", "path", "dir", "records", "value"]}, "description": {"type": "string", "maxLength": 200}, "required": {"type": "boolean"}, "multi": {"type": "boolean"}, "schema": {"type": "object"}, "mapping": {"type": "object"}}}},
+    "params": {"type": "object", "additionalProperties": {}},
+    "outputs": {"type": "object", "additionalProperties": {"$comment": "Port", "type": "object", "required": ["media", "description"], "additionalProperties": false, "properties": {"media": {"type": "string", "enum": ["text", "json", "audio", "image", "path", "dir", "records", "value"]}, "description": {"type": "string", "maxLength": 400}, "required": {"type": "boolean"}, "multi": {"type": "boolean"}, "schema": {"type": "object"}, "mapping": {"type": "object"}}}},
+    "artifacts": {
+      "type": "object",
+      "required": ["main"],
+      "additionalProperties": false,
+      "properties": {
+        "main": {"$comment": "ArtifactSlot：suffix 与 suffix_pattern 二选一（模型层检查）", "type": "object", "required": ["port"], "additionalProperties": false, "properties": {"port": {"type": "string"}, "suffix": {"type": "string"}, "suffix_pattern": {"type": "string"}, "suffix_declared_in_code": {"type": "boolean"}}},
+        "extras": {"type": "array", "items": {"type": "object", "required": ["port"], "additionalProperties": false, "properties": {"port": {"type": "string"}, "suffix": {"type": "string"}, "suffix_pattern": {"type": "string"}, "suffix_declared_in_code": {"type": "boolean"}}}},
+        "naming": {"type": "string", "enum": ["default", "case_id", "custom"]},
+        "extras_open": {"type": "boolean"}
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "read_only": {"type": "boolean"},
+        "writes": {"type": "array", "items": {"type": "string", "enum": ["registry", "data", "external"]}},
+        "network": {"type": "array", "items": {"type": "string", "enum": ["dashscope", "moss", "doubao", "azure_openai", "google_gemini", "gpt_oss"]}},
+        "external_process": {"type": "boolean"},
+        "requires": {"type": "array", "items": {"type": "string", "pattern": "^(credential|binary|service):[a-z_]+$"}}
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": ["class", "model_calls", "billable"],
+      "additionalProperties": false,
+      "properties": {
+        "class": {"type": "string", "enum": ["free", "cheap", "standard", "expensive"]},
+        "model_calls": {"type": "string", "enum": ["none", "probe", "one", "many"]},
+        "billable": {"type": "boolean"}
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "required": ["uses_model", "auto_wires_client"],
+      "additionalProperties": false,
+      "properties": {
+        "uses_model": {"type": "boolean"},
+        "auto_wires_client": {"type": "boolean"},
+        "probes_on_init": {"type": "boolean"},
+        "timeout_s": {"type": ["integer", "null"], "minimum": 0},
+        "resumable": {"type": "boolean"},
+        "concurrency": {"type": "string", "enum": ["per_case", "per_run", "serial"]},
+        "stateful_instance": {"type": "boolean"},
+        "injected": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "compose": {"type": "object", "additionalProperties": false, "properties": {"uses": {"type": "array", "items": {"type": "string"}}, "shared": {"type": "array", "items": {"type": "string"}}}},
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verified_by": {"type": "array", "items": {"type": "string"}},
+        "verifies": {"type": "array", "items": {"type": "string"}},
+        "output_contracts": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cli_name": {"type": ["string", "null"]},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "examples": {"type": "array", "items": {"type": "string"}},
+        "subject_capabilities": {"type": "array", "items": {"type": "string"}},
+        "nav": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label", "href"],
+            "properties": {
+              "key": {"type": "string"},
+              "label": {"type": "string"},
+              "href": {"type": "string"},
+              "parent": {"type": ["string", "null"]},
+              "order": {"type": ["integer", "null"], "minimum": 0}
+            }
+          }
+        },
+        "cli": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run_args": {"type": "boolean"},
+            "help": {"type": ["string", "null"]},
+            "order": {"type": ["integer", "null"], "minimum": 0},
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["dest"],
+                "properties": {
+                  "required": {"type": "boolean"},
+                  "dest": {"type": "array", "items": {"type": "string"}}
+                }
+              }
+            },
+            "wrappers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind"],
+                "properties": {
+                  "kind": {"type": "string", "enum": ["rate_limits", "verify_summary"]},
+                  "run_dir_attr": {"type": ["string", "null"]},
+                  "command": {"type": ["string", "null"]}
+                }
+              }
+            },
+            "extra_args": {"type": "array", "items": {"type": "object"}}
+          }
+        }
+      }
+    },
+    "refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "config": {"type": ["string", "null"]},
+        "prompts": {"type": "array", "items": {"type": "string"}},
+        "agent_spec": {"type": ["string", "null"]},
+        "schemas": {"type": "array", "items": {"type": "string"}},
+        "shared": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "required": ["stability"],
+      "additionalProperties": false,
+      "properties": {
+        "stability": {"type": "string", "enum": ["stable", "experimental", "deprecated", "legacy-bootstrap"]},
+        "since": {"type": ["string", "null"]},
+        "supersedes": {"type": ["string", "null"]},
+        "notes": {"type": "string"}
+      }
+    }
+  }
+}

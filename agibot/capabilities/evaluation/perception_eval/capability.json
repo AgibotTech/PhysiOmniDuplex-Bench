@@ -1,0 +1,80 @@
+{
+  "schema_version": "1",
+  "name": "perception_eval",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "verify",
+  "domain": "evaluation",
+  "title": "感知判据：说话人识别 / 带说话人的转写 / 说话人描述配对",
+  "summary": "把 beats.jsonl（模型逐拍 JSON）与真值对账，算三组：拍级说话人集合 F1 + 标签一致性 + 说话人数量误差；整体与分说话人 CER + 归属正确率；以及把模型给过的说话人描述按标签聚成对、按映射落到金标说话人，交给 speaker_description_judge 判分。分母不干净的地方（无金标描述、标签映射不上、真值对齐不可靠）如实写进产物，不悄悄替换。判据覆盖说话人归属、带说话人的转写与说话人描述；不评框（bbox）。与 speaker_description_judge 的区别：本能力零模型调用、只负责配对，不做语义判分。",
+  "entrypoint": "agibot.capabilities.evaluation.perception_eval.evaluate:PerceptionEvalTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "text": {
+      "media": "json",
+      "description": "case spec（JSON 字符串或对象）：case_id / beats / gt / [subtask] / [sut] / [model]",
+      "required": true
+    }
+  },
+  "params": {},
+  "outputs": {
+    "metrics": {
+      "media": "json",
+      "description": "tracking / speaker / transcription 三块 + reliable / asr_gt_source / identity_linked / parsed_beats"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "metrics",
+      "suffix": ".json",
+      "suffix_declared_in_code": true
+    }
+  },
+  "effects": {
+    "read_only": true,
+    "network": [],
+    "requires": []
+  },
+  "cost": {
+    "class": "standard",
+    "model_calls": "none",
+    "billable": false
+  },
+  "runtime": {
+    "uses_model": false,
+    "auto_wires_client": false,
+    "probes_on_init": false,
+    "resumable": true,
+    "timeout_s": null
+  },
+  "evidence": {
+    "verified_by": [],
+    "verifies": []
+  },
+  "discovery": {
+    "cli_name": null,
+    "tags": [
+      "evaluation",
+      "perception",
+      "speaker",
+      "asr"
+    ],
+    "examples": [],
+    "cli": {
+      "run_args": true,
+      "extra_args": []
+    }
+  },
+  "refs": {
+    "config": "configs/capabilities/perception_eval.json",
+    "prompts": [],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-15",
+    "notes": "needs_model=False、分母不干净就明写。IoU 复用 core/media/geometry.py，CER 复用 core/text/metrics.error_rate，都不另写一份。"
+  }
+}

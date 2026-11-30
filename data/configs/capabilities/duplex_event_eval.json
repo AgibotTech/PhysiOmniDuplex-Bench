@@ -1,0 +1,4 @@
+{
+  "model_params": {},
+  "$comment": "零模型调用：只读 annotation.json 与 run.json，不解码音频。判据实现在 capability 的 judge.py，run 级汇总在 workflow.full_duplex_bench.event_metrics。"
+}

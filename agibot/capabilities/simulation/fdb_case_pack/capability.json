@@ -1,0 +1,96 @@
+{
+  "schema_version": "1",
+  "name": "fdb_case_pack",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "support",
+  "domain": "simulation",
+  "title": "把一段音轨/视频摊成 Full-Duplex-Bench 判据认的样本目录",
+  "summary": "任意音视频 → <out_dir>/<subset>/<case_id>/{input.wav, input.mp4, script.txt, annotation.json, media.json, case.json}；零模型调用。把自家素材摊成判据与推流逐字段同形的样本目录；与 `full_duplex_bench` 的区别是本能力只准备输入，不跑模型、不判指标。",
+  "entrypoint": "agibot.capabilities.simulation.fdb_case_pack.pack:FdbCasePackTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "text": {
+      "media": "json",
+      "description": "case spec（JSON 字符串或对象）：case_id / subset / audio|video / script / annotation / task / windows / mute_spans / source",
+      "required": true
+    }
+  },
+  "params": {
+    "out_dir": {
+      "type": "string",
+      "description": "输出根目录；样本落在 <out_dir>/<subset>/<case_id>/",
+      "required": true
+    }
+  },
+  "outputs": {
+    "case": {
+      "media": "json",
+      "description": "写出的 case.json（case_id / case_dir / subset / sample_id / version / task / audio / video / clean_audio / windows / duration_sec）"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "case",
+      "suffix": ".json",
+      "suffix_declared_in_code": true
+    },
+    "naming": "custom",
+    "extras": [
+      {
+        "port": "case",
+        "suffix": ".media.json"
+      }
+    ],
+    "extras_open": false
+  },
+  "effects": {
+    "read_only": true,
+    "network": [],
+    "requires": [
+      "binary:ffmpeg",
+      "binary:ffprobe"
+    ]
+  },
+  "cost": {
+    "class": "standard",
+    "model_calls": "none",
+    "billable": false
+  },
+  "runtime": {
+    "uses_model": false,
+    "auto_wires_client": false,
+    "probes_on_init": false,
+    "resumable": true,
+    "timeout_s": null
+  },
+  "evidence": {
+    "verified_by": [],
+    "verifies": []
+  },
+  "discovery": {
+    "cli_name": null,
+    "tags": [
+      "simulation",
+      "evaluation",
+      "duplex"
+    ],
+    "examples": [],
+    "cli": {
+      "run_args": true,
+      "extra_args": []
+    }
+  },
+  "refs": {
+    "config": null,
+    "prompts": [],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-15",
+    "notes": "没有 CLI 子命令：它是 full_duplex_bench 的 import_cases() 里逐条调用的垫片，单独跑一个 case 没有意义。抽帧不在本能力里做——帧率是跑批时的选择，`extract_frames()` 由推流侧按当次 --fps 调用。"
+  }
+}

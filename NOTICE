@@ -1,0 +1,13 @@
+PhysiOmniDuplex-Bench
+Copyright 2026 The PhysiOmniDuplex-Bench Authors
+
+This product includes software developed by The PhysiOmniDuplex-Bench Authors.
+
+This product calls third-party commercial APIs (Alibaba Cloud Model Studio /
+Qwen Omni, Doubao Seed Realtime, Gemini Live, Azure OpenAI GPT Realtime,
+MOSS Live) and an OpenAI-compatible gpt-oss endpoint at run time. No code,
+model weights or documentation from those providers is redistributed here.
+Product names are trademarks of their respective owners.
+
+Third-party Python dependencies and external tools are listed in
+THIRD_PARTY_NOTICES.md.

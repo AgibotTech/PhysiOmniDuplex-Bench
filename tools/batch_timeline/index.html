@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>批次时间轴</title>
+<link rel="icon" href="data:,">
+<style>
+/* 颜色角色见 docs/plans/multimodal_benchmark/19_batch_timeline.md：
+   六个泳道色已用 dataviz 校验器验过（明暗两套，CVD 相邻对 ΔE 9.1 / 8.4）。
+   浅色模式里 aqua / yellow / magenta 对比度低于 3:1，所以泳道一律带可见标签（relief 规则）。 */
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --surface-2: #f0efec;
+  --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+  --axis: #c3c2b7; --grid: #e1e0d9; --border: rgba(11, 11, 11, .10);
+  --label-w: 148px; /* 泳道标签列宽；JS 通过同名变量读取，不要另设常量 */
+  --lane-truth: #2a78d6; --lane-user: #eb6834; --lane-model: #1baf7a;
+  --lane-words: #eda100; --lane-metrics: #e87ba4; --lane-behavior: #6250d6;
+  --lane-events: #0f7b8a;
+  --playhead: #d03b3b; --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --surface-2: #242422;
+    --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+    --axis: #383835; --grid: #2c2c2a; --border: rgba(255, 255, 255, .10);
+    --lane-truth: #3987e5; --lane-user: #d95926; --lane-model: #199e70;
+    --lane-words: #c98500; --lane-metrics: #d55181; --lane-behavior: #9085e9;
+    --lane-events: #4fb3c0;
+    --playhead: #e66767; --good: #0ca30c; --warning: #fab219; --critical: #e66767;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --surface-2: #242422;
+  --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+  --axis: #383835; --grid: #2c2c2a; --border: rgba(255, 255, 255, .10);
+  --lane-truth: #3987e5; --lane-user: #d95926; --lane-model: #199e70;
+  --lane-words: #c98500; --lane-metrics: #d55181; --lane-behavior: #9085e9;
+  --lane-events: #4fb3c0;
+  --playhead: #e66767; --good: #0ca30c; --warning: #fab219; --critical: #e66767;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+button, select, input {
+  font: inherit; color: inherit; background: var(--surface);
+  border: 1px solid var(--axis); border-radius: 4px; padding: 6px 8px;
+}
+button { cursor: pointer; }
+button:hover { background: var(--surface-2); }
+:where(button, select, input, .item):focus-visible { outline: 2px solid var(--lane-truth); outline-offset: 2px; }
+.shell { max-width: 1600px; margin: auto; padding: 16px; }
+.header { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+.title h1 { font-size: 22px; margin: 0 0 3px; }
+.title p { margin: 0; color: var(--ink-2); }
+.selectors, .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; min-width: 150px; max-width: 100%; }
+.field.case { min-width: 220px; }
+.field :where(select, input) { width: 100%; min-width: 0; }
+.field label, .eyebrow { font-size: 11px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 12px; margin-top: 12px; align-items: start; }
+.side { display: grid; gap: 12px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px; min-width: 0; }
+.media { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(220px, 1fr); gap: 10px; }
+.media video { width: 100%; max-height: 410px; background: #000; border-radius: 4px; }
+.media audio { width: 100%; }
+.audio-card { display: grid; gap: 10px; align-content: start; }
+.transport { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.controls input[type="range"] { width: 84px; vertical-align: middle; }
+.time { font-variant-numeric: tabular-nums; min-width: 112px; color: var(--ink-2); }
+.badges { display: flex; gap: 5px; flex-wrap: wrap; }
+.badge { padding: 2px 7px; border: 1px solid var(--axis); border-radius: 999px; color: var(--ink-2); white-space: nowrap; }
+.badge.error { border-color: var(--critical); color: var(--critical); }
+.badge.warning { border-color: var(--warning); color: var(--ink); }
+.timeline-panel { grid-column: 1 / -1; padding: 0; overflow: hidden; }
+.timeline-toolbar { padding: 10px 12px; border-bottom: 1px solid var(--grid); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.timeline-toolbar label { display: flex; gap: 6px; align-items: center; color: var(--ink-2); }
+.timeline-scroll { overflow: auto; }
+.timeline { position: relative; width: max-content; min-width: 100%; padding-top: 28px; }
+.ruler { position: absolute; top: 0; height: 28px; border-bottom: 1px solid var(--axis); }
+.tick { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--grid); font-size: 10px; color: var(--muted); padding-left: 3px; font-variant-numeric: tabular-nums; }
+.lane { height: 44px; display: grid; grid-template-columns: var(--label-w) auto; border-bottom: 1px solid var(--grid); }
+.lane-label { position: sticky; left: 0; z-index: 3; background: var(--surface); padding: 11px 8px; border-right: 1px solid var(--axis); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane-label .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.track { position: relative; background: repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px var(--pps, 55px)); }
+.item { position: absolute; top: 9px; height: 26px; min-width: 8px; border: 0; border-radius: 4px; padding: 3px 6px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: inset 0 0 0 2px var(--surface); }
+.item.truth { background: var(--lane-truth); }
+.item.user { background: var(--lane-user); }
+.item.model { background: var(--lane-model); }
+.item.words { background: var(--lane-words); color: #0b0b0b; }
+.item.metrics { background: var(--lane-metrics); }
+.item.behavior { background: var(--lane-behavior); }
+.item.events { background: var(--lane-events); }
+/* 事件是「某一刻」，不是区间：画成窄竖线，不假装它有宽度。
+   线高 44 px，比泳道（62 px）矮一截——既不顶满，也不至于短到看不出是同一层。 */
+.item.point { border-radius: 2px; padding: 0; min-width: 6px; width: 6px !important;
+  box-shadow: inset 0 0 0 1px var(--surface); }
+.item.point.cancel { background: var(--critical); }
+/* 竖线本身不带类型，所以每条事件在线旁常显标签。
+   标签在泳道内分四行错开排，右端放不下就改挂左侧，再放不下才隐藏——与竖线一样可点、可悬停；
+   隐藏的那条仍能从 tooltip / 表格视图读到。事件密到挤不下时，调高泳道比藏标签有用。 */
+.lane.point-lane { height: 62px; }
+.lane.point-lane .item.point { top: 2px; height: 44px; z-index: 3; }
+.event-tag { position: absolute; font-size: 10px; line-height: 12px; padding: 0 3px; border-radius: 2px;
+  background: var(--surface); color: var(--ink); white-space: nowrap; z-index: 2; cursor: pointer;
+  border: 1px solid transparent; font-variant-numeric: tabular-nums; }
+.event-tag.cancel { color: var(--critical); border-color: var(--critical); }
+.event-tag.silent { opacity: .55; }
+.event-tag.selected { border-color: var(--ink); color: var(--ink); }
+.event-tag[hidden] { display: none; }
+.item.silent { opacity: .55; }
+.item.selected { outline: 2px solid var(--ink); outline-offset: 1px; }
+.playhead { position: absolute; top: 28px; bottom: 0; width: 2px; background: var(--playhead); z-index: 5; pointer-events: none; }
+/* 媒体结束线：时间轴为容纳尾部事件而延长时，标出「听到的到这里就没了」 */
+.media-end { position: absolute; top: 28px; bottom: 0; width: 0; border-left: 1px dashed var(--ink-2); z-index: 4; pointer-events: none; }
+.media-end span { position: absolute; top: 2px; left: 3px; font-size: 10px; color: var(--ink-2); white-space: nowrap; background: var(--surface); padding: 0 3px; border-radius: 2px; }
+.empty { padding: 24px; color: var(--muted); text-align: center; }
+.details { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; grid-column: 1 / -1; }
+.details pre { margin: 6px 0 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--surface-2); padding: 9px; border-radius: 4px; }
+.warnings { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 5px; }
+.warnings li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; }
+.warnings .sev { font-weight: 700; text-align: center; }
+.warnings .sev.error { color: var(--critical); }
+.warnings .sev.warning { color: var(--ink-2); }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; color: var(--ink-2); }
+.legend span { display: inline-flex; gap: 5px; align-items: center; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+#active { display: grid; gap: 4px; }
+#active .row { display: grid; grid-template-columns: var(--label-w) 1fr; gap: 8px; }
+#active .row span:first-child { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-view { display: none; max-height: 420px; overflow: auto; }
+.table-view table { width: 100%; border-collapse: collapse; }
+.table-view th, .table-view td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+.table-view th { position: sticky; top: 0; background: var(--surface); font-weight: 600; color: var(--ink-2); }
+.table-view td.num { font-variant-numeric: tabular-nums; }
+body.as-table .timeline-scroll { display: none; }
+body.as-table .table-view { display: block; }
+.tooltip { position: fixed; z-index: 20; pointer-events: none; max-width: 360px; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; box-shadow: 0 6px 20px rgba(0, 0, 0, .16); font-size: 12px; }
+.tooltip b { display: block; margin-bottom: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+@media (max-width: 900px) {
+  .shell { padding: 10px; }
+  .header, .media, .details, .grid { display: grid; grid-template-columns: 1fr; }
+  .field, .field.case { min-width: 0; flex: 1 1 130px; }
+  .timeline-panel { grid-column: auto; }
+  :root { --label-w: 112px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header class="header">
+    <div class="title">
+      <h1>批次时间轴</h1>
+      <p>只读 · 输入视频、模型输出音频、真值标签与记录事件的统一媒体时间</p>
+    </div>
+    <div class="badges" id="status" role="status" aria-live="polite"><span class="badge">正在读取目录…</span></div>
+  </header>
+
+  <section class="panel selectors" aria-label="批次选择">
+    <div class="field"><label for="batch">批次</label><select id="batch"></select></div>
+    <div class="field"><label for="run">Run</label><select id="run"></select></div>
+    <div class="field"><label for="subset">Subset</label><select id="subset"></select></div>
+    <div class="field case"><label for="case">Case</label><select id="case"></select></div>
+    <div class="field"><label for="caseSearch">筛选 case</label><input id="caseSearch" type="search" placeholder="case id"></div>
+  </section>
+
+  <div class="grid">
+    <section class="panel media" aria-label="媒体播放器">
+      <div>
+        <video id="video" preload="metadata" playsinline hidden></video>
+        <audio id="inputAudio" preload="metadata" hidden></audio>
+      </div>
+      <div class="audio-card">
+        <div>
+          <div class="eyebrow">模型输出轨（独立文件）</div>
+          <audio id="outputAudio" preload="metadata" hidden controls></audio>
+        </div>
+        <div class="transport">
+          <button id="play" type="button" aria-keyshortcuts="Space">播放</button>
+          <button id="back" type="button" aria-label="后退一秒">−1s</button>
+          <button id="forward" type="button" aria-label="前进一秒">+1s</button>
+          <span class="time" id="time">0.000 / 0.000 s</span>
+        </div>
+        <div class="controls">
+          <label>速率
+            <select id="rate"><option>.5</option><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select>
+          </label>
+          <label>输入音量 <input id="gainInput" type="range" min="0" max="3" step="0.1" value="1" aria-label="输入轨音量倍数"></label>
+          <label>输出音量 <input id="gainOutput" type="range" min="0" max="3" step="0.1" value="1" aria-label="输出轨音量倍数"></label>
+          <label><input id="muteInput" type="checkbox"> 输入静音</label>
+          <label><input id="muteOutput" type="checkbox"> 输出静音</label>
+        </div>
+        <div id="mediaNote" class="empty">选择一个 case</div>
+      </div>
+    </section>
+
+    <div class="side">
+      <section class="panel" aria-label="对齐与降级">
+        <div class="eyebrow">对齐与降级</div>
+        <ul class="warnings" id="warnings"><li><span class="sev">·</span><span>尚未加载</span></li></ul>
+      </section>
+
+      <section class="panel" aria-label="当前时刻命中">
+        <div class="eyebrow">当前时刻命中</div>
+        <div id="active" class="empty">—</div>
+      </section>
+    </div>
+
+    <section class="panel timeline-panel" aria-label="统一时间轴">
+      <div class="timeline-toolbar">
+        <strong>统一时间轴</strong>
+        <label>缩放 <input id="zoom" type="range" min="20" max="180" value="55" aria-label="每秒像素"></label>
+        <input id="itemSearch" type="search" placeholder="筛选标签 / 文本">
+        <button id="toggleTable" type="button" aria-pressed="false">表格视图</button>
+        <span id="clock" class="badge">clock: —</span>
+      </div>
+      <div class="legend" id="legend" aria-label="泳道图例"></div>
+      <div class="timeline-scroll" id="timelineScroll">
+        <div class="timeline" id="timeline"><div class="empty">选择一个 case</div></div>
+      </div>
+      <div class="table-view" id="tableView" tabindex="0" aria-label="时间轴表格视图">
+        <table><thead><tr><th>泳道</th><th>标签</th><th>起</th><th>止</th><th>来源</th></tr></thead><tbody id="tableBody"></tbody></table>
+      </div>
+    </section>
+
+    <section class="panel details">
+      <div>
+        <div class="eyebrow">选中项</div>
+        <pre id="inspector">点击时间轴片段查看详情</pre>
+      </div>
+      <div>
+        <div class="eyebrow">来源与未对齐事件</div>
+        <pre id="provenance">—</pre>
+      </div>
+    </section>
+  </div>
+</main>
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<script>
+"use strict";
+const $ = (sel) => document.querySelector(sel);
+const S = { catalog: null, cases: null, bundle: null, pps: 55, selected: null, raf: 0, proxyPoll: 0,
+  audio: null, gains: new WeakMap() };
+const els = {
+  batch: $("#batch"), run: $("#run"), subset: $("#subset"), case: $("#case"),
+  video: $("#video"), input: $("#inputAudio"), output: $("#outputAudio"),
+};
+const LANE_COLORS = {
+  truth: "var(--lane-truth)", user: "var(--lane-user)", model: "var(--lane-model)",
+  words: "var(--lane-words)", metrics: "var(--lane-metrics)", behavior: "var(--lane-behavior)",
+  events: "var(--lane-events)",
+};
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+));
+const fmt = (value) => Number(value ?? 0).toFixed(3);
+const pct = (value) => `${Math.round(Number(value) * 100)}%`;
+// 感知线的状态栏徽章：三个标量指标缺哪个就不显示那个，不猜、不补 0。
+function perceptionBadges(p) {
+  if (!p) return [];
+  const rows = [];
+  if (typeof p.attribution?.attribution_accuracy === "number")
+    rows.push(`说话人识别 ${pct(p.attribution.attribution_accuracy)}`);
+  if (typeof p.coverage?.coverage === "number") rows.push(`覆盖率 ${pct(p.coverage.coverage)}`);
+  if (typeof p.transcription?.cer === "number") rows.push(`CER ${pct(p.transcription.cer)}`);
+  return rows.map((text) => `<span class="badge">${esc(text)}</span>`);
+}
+
+async function api(path) {
+  const response = await fetch(path, { cache: "no-store" });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error?.message || response.statusText);
+  return payload;
+}
+function params() {
+  return new URLSearchParams({
+    batch: els.batch.value, run: els.run.value, subset: els.subset.value, case: els.case.value,
+  });
+}
+function hashState() { return new URLSearchParams(location.hash.slice(1)); }
+function setOptions(select, rows, label = (row) => row.label || row.id, preferred) {
+  select.innerHTML = rows.map((row) => `<option value="${esc(row.id)}">${esc(label(row))}</option>`).join("");
+  if (preferred && rows.some((row) => row.id === preferred)) select.value = preferred;
+}
+
+async function init() {
+  try {
+    S.catalog = await api("/api/catalog");
+    const state = hashState();
+    setOptions(els.batch, S.catalog.batches, (row) => row.label, state.get("batch"));
+    await chooseBatch(state);
+  } catch (error) { fail(error); }
+}
+async function chooseBatch(state = hashState()) {
+  const batch = S.catalog.batches.find((row) => row.id === els.batch.value);
+  setOptions(els.run, batch?.runs || [],
+    (row) => `${row.label} · ${row.case_count} 场${row.adapter.supported ? "" : " · 未支持"}`,
+    state.get("run"));
+  await chooseRun(state);
+}
+async function chooseRun(state = hashState()) {
+  const batch = S.catalog.batches.find((row) => row.id === els.batch.value);
+  const run = (batch?.runs || []).find((row) => row.id === els.run.value);
+  if (!run) return;
+  if (!run.adapter.supported) {
+    S.cases = null;
+    setOptions(els.subset, []);
+    setOptions(els.case, []);
+    const why = run.evidence?.length ? `（识别依据：${run.evidence.join("、")}）` : "";
+    $("#status").innerHTML = `<span class="badge warning">${esc(run.adapter.id)} 暂未支持时间轴</span> ${esc(why)}`;
+    return;
+  }
+  try {
+    S.cases = await api(`/api/cases?batch=${encodeURIComponent(els.batch.value)}&run=${encodeURIComponent(els.run.value)}`);
+    setOptions(els.subset, S.cases.subsets, (row) => `${row.id} · ${row.cases.length} 场`, state.get("subset"));
+    chooseSubset(state);
+  } catch (error) { fail(error); }
+}
+function chooseSubset(state = hashState()) {
+  const subset = S.cases?.subsets.find((row) => row.id === els.subset.value);
+  const query = $("#caseSearch").value.toLowerCase();
+  const rows = (subset?.cases || [])
+    .filter((row) => row.search_text.toLowerCase().includes(query))
+    .map((row) => ({ ...row, id: row.case_id }));
+  // `status` 两条线通用（缺指标就是缺指标）；`output_audio` 只对全双工线有意义——
+  // 感知线恒为 false（没有独立输出轨，不是异常），不该拿它当「缺输出」提示。
+  setOptions(els.case, rows, (row) => `${row.id}${row.status === "missing_metrics" ? " · 缺指标" : ""}`,
+            state.get("case"));
+  loadCase(state);
+}
+async function loadCase(state = hashState()) {
+  if (!els.case.value) return;
+  try {
+    S.bundle = await api(`/api/case?${params()}`);
+    if (S.bundle.schema_version !== "1.0") throw new Error(`不支持的视图协议 ${S.bundle.schema_version}`);
+    render(state);
+  } catch (error) { fail(error); }
+}
+function fail(error) {
+  $("#status").innerHTML = `<span class="badge error">${esc(error.message)}</span>`;
+}
+
+function render(state) {
+  const bundle = S.bundle;
+  const media = bundle.media;
+  stopProxyPoll();
+  cancelAnimationFrame(S.raf);
+  $("#play").textContent = "播放";
+  delete els.video.dataset.proxySrc;
+  delete els.video.dataset.deferSrc;
+  S.pps = Number(state.get("zoom")) || S.pps;
+  $("#zoom").value = S.pps;
+  $("#status").innerHTML = [
+    `<span class="badge">${esc(bundle.adapter.id)} v${esc(bundle.adapter.version)}</span>`,
+    `<span class="badge">${esc(bundle.status)}</span>`,
+    `<span class="badge">${fmt(bundle.duration.timeline_s)} s</span>`,
+    ...perceptionBadges(bundle.summary?.perception),
+  ].join("");
+  // 输入原声一律走 input.wav：视频音轨与它是同一份内容，但视频要等代理转码，
+  // 音频不能陪它一起等；视频静音后只负责画面，避免同一段声音播两遍。
+  els.video.muted = $("#muteInput").checked || media.input_audio.available;
+  els.input.muted = $("#muteInput").checked;
+  setMedia(els.video, media.input_video, true);
+  setMedia(els.input, media.input_audio);
+  setMedia(els.output, media.output_audio);
+  $("#mediaNote").textContent = media.input_video.available
+    ? `输入视频（含输入音轨）${media.input_video.codec ? " · " + media.input_video.codec : ""}`
+    : media.input_audio.available ? "无输入视频，改用 input.wav" : "无输入媒体";
+  if (media.input_video.available) {
+    const proxy = media.input_video.proxy_state;
+    if (proxy === "failed") $("#mediaNote").textContent += " · 代理转码失败，只有音频";
+  }
+  $("#warnings").innerHTML = bundle.warnings.length
+    ? bundle.warnings.map((warn) => (
+      `<li><span class="sev ${esc(warn.severity)}">${warn.severity === "error" ? "!" : "•"}</span>`
+      + `<span><strong>${esc(warn.code)}</strong> · ${esc(warn.message)}</span></li>`
+    )).join("")
+    : `<li><span class="sev" style="color:var(--good)">✓</span><span>无告警</span></li>`;
+  $("#clock").textContent = `clock: ${bundle.clock_domains.primary}`;
+  $("#provenance").textContent = JSON.stringify(
+    { sources: bundle.provenance.sources, unaligned_items: bundle.unaligned_items }, null, 2);
+  renderLegend();
+  renderTimeline();
+  renderTable();
+  const item = state.get("item");
+  if (item) selectItem(item, { jump: false });
+  // seek 放在最后：媒体元数据尚未加载时 master().currentTime 仍是 0，先 seek 会被随后的保存覆盖
+  const at = Number(state.get("t"));
+  if (Number.isFinite(at)) seek(at); else saveHash();
+}
+function renderLegend() {
+  const lanes = S.bundle?.lanes || [];
+  const kinds = [...new Map(lanes.map((lane) => [lane.kind, lane.title])).entries()];
+  $("#legend").innerHTML = kinds.map(([kind, title]) => (
+    `<span><i style="background:${LANE_COLORS[kind] || "var(--axis)"}"></i>${esc(title)}</span>`
+  )).join("");
+}
+
+function setMedia(element, media, video = false) {
+  element.pause();
+  element.oncanplay = null;
+  element.removeAttribute("src");
+  element.hidden = !media.available;
+  if (!media.available) {
+    element.load();
+    return;
+  }
+  delete element.dataset.proxySrc;
+  delete element.dataset.deferSrc;
+  if (!video) {
+    element.src = media.endpoint;
+    element.load();
+    return;
+  }
+  // 先直放原文件。macOS/Windows 上的 Chrome、Safari 都能硬解 HEVC，比等十几秒的
+  // H.264 代理快得多；只有解码真的失败（error 事件）才退到代理，见 useProxyVideo()。
+  if (media.codec && media.codec !== "h264" && media.proxy_endpoint) {
+    element.dataset.proxySrc = media.proxy_endpoint;
+  }
+  element.src = media.endpoint;
+  element.load();
+}
+function resumeAt(element, at, wasPlaying) {
+  const duration = element.duration || 0;
+  // 音频已经走完时不要落在首帧上：停在末尾那一帧，才不会被误读成「视频卡住了」
+  if (wasPlaying && at >= duration - 0.15) {
+    element.currentTime = Math.max(0, duration - 0.05);
+    return;
+  }
+  element.currentTime = Math.max(0, Math.min(at, duration));
+  if (wasPlaying) element.play().catch(() => {});
+}
+function useProxyVideo() {
+  const media = S.bundle?.media.input_video;
+  const proxy = media?.proxy_endpoint;
+  if (!proxy) return false;
+  const state = media.proxy_state;
+  if (state === "ready") {
+    const at = master()?.currentTime || 0;
+    const wasPlaying = playables().some((el) => el !== els.video && !el.paused && !el.ended);
+    els.video.oncanplay = () => {
+      els.video.oncanplay = null;
+      resumeAt(els.video, at, wasPlaying);
+    };
+    els.video.src = proxy;
+    els.video.load();
+    $("#mediaNote").textContent = $("#mediaNote").textContent.replace(/ · [^·]*$/, "") + " · 已转 H.264 代理";
+    return true;
+  }
+  // 代理还没好：先不挂 src（挂上去只会让浏览器空等，play() 的拒绝还会被静默吞掉），
+  // 音频照常播，转好后由轮询接回当前播放位置。
+  els.video.dataset.deferSrc = proxy;
+  els.video.load();
+  $("#mediaNote").textContent = $("#mediaNote").textContent.replace(/ · [^·]*$/, "")
+    + " · 浏览器解不了该编码，正在转 H.264 代理，先播音频";
+  startProxyPoll();
+  return true;
+}
+function onVideoError() {
+  const proxy = els.video.dataset.proxySrc;
+  if (!proxy) return;
+  // 换源时的空 src 也会触发 error，那不是解码失败
+  if (!els.video.currentSrc || !els.video.currentSrc.includes("/media/")) return;
+  delete els.video.dataset.proxySrc;
+  useProxyVideo();
+}
+function attachDeferred(element) {
+  const deferred = element.dataset.deferSrc;
+  if (!deferred) return false;
+  delete element.dataset.deferSrc;
+  const at = master()?.currentTime || 0;
+  const wasPlaying = playables().some((el) => el !== element && !el.paused && !el.ended);
+  // 用 oncanplay 而非 addEventListener：切 case 时 setMedia 置 null 即可作废，
+  // 不会留下一条把新 case 的播放位置改回旧值的回调。
+  element.oncanplay = () => {
+    element.oncanplay = null;
+    resumeAt(element, at, wasPlaying);
+  };
+  element.src = deferred;
+  element.load();
+  return true;
+}
+function stopProxyPoll() {
+  clearInterval(S.proxyPoll);
+  S.proxyPoll = 0;
+}
+function startProxyPoll() {
+  stopProxyPoll();
+  const token = S.bundle;
+  // warm=1：这个请求本身就是「浏览器解不了源文件」的确认，服务端据此起后台转码
+  S.proxyPoll = setInterval(async () => {
+    if (S.bundle !== token) return stopProxyPoll();
+    let state = "failed";
+    try {
+      state = (await api(`/api/proxy?${params()}&warm=1`)).state;
+    } catch (error) { /* 服务不可达时继续重试 */ }
+    if (S.bundle !== token) return stopProxyPoll();
+    if (state === "ready") {
+      stopProxyPoll();
+      S.bundle.media.input_video.proxy_state = "ready";
+      if (attachDeferred(els.video)) {
+        $("#mediaNote").textContent = $("#mediaNote").textContent.replace(/ · [^·]*$/, "") + " · 已转 H.264 代理";
+      }
+    } else if (state === "failed" || state === "disabled") {
+      stopProxyPoll();
+      S.bundle.media.input_video.proxy_state = state;
+      $("#mediaNote").textContent = $("#mediaNote").textContent.replace(/ · [^·]*$/, "")
+        + " · 代理不可用，只有音频";
+    }
+  }, 1500);
+}
+function playables() { return [els.video, els.input, els.output].filter((el) => !el.hidden && el.src); }
+function ensureAudioGraph() {
+  // 增益只能走 WebAudio。图一旦接上，元素声音就只从 AudioContext 出，
+  // 所以只在用户真的拖过音量条（有手势、能 resume）时才建图，避免静默丢音。
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!S.audio) S.audio = new Ctx();
+  if (S.audio.state === "suspended") S.audio.resume().catch(() => {});
+  for (const el of [els.video, els.input, els.output]) {
+    if (S.gains.has(el)) continue;
+    try {
+      const gain = S.audio.createGain();
+      S.audio.createMediaElementSource(el).connect(gain).connect(S.audio.destination);
+      S.gains.set(el, gain);
+    } catch (error) { /* 已经接过图或浏览器拒绝，退回元素自身的 volume */ }
+  }
+  applyGains();
+}
+function audioLevel(element) {
+  // 接图之后元素自己的 muted/volume 不再生效（Chrome 行为），静音也得算进增益。
+  if (element.muted) return 0;
+  const value = element === els.output ? Number($("#gainOutput").value) : Number($("#gainInput").value);
+  return Math.max(0, Math.min(4, value));
+}
+function applyGains() {
+  for (const el of [els.video, els.input, els.output]) {
+    const level = audioLevel(el);
+    const gain = S.gains.get(el);
+    if (gain) gain.gain.value = level;
+    else el.volume = Math.max(0, Math.min(1, level));
+  }
+}
+function master() { return playables()[0] || null; }
+
+function seek(time) {
+  const limit = S.bundle?.duration.timeline_s || 0;
+  const at = Math.max(0, Math.min(limit, time));
+  playables().forEach((el) => {
+    if (Number.isFinite(el.duration)) el.currentTime = Math.min(at, el.duration);
+  });
+  update(at);
+  saveHash(at);
+}
+async function toggle() {
+  const current = master();
+  if (!current) return;
+  if (current.paused) {
+    const rate = Number($("#rate").value);
+    playables().forEach((el) => {
+      el.playbackRate = rate;
+      if (Math.abs(el.currentTime - current.currentTime) > 0.1) {
+        el.currentTime = Math.min(current.currentTime, el.duration || current.currentTime);
+      }
+    });
+    // 逐元素吞掉拒绝：某个轨道起不来不能让按钮和播放头一起卡住
+    await Promise.all(playables().map((el) => el.play().catch(() => {})));
+    $("#play").textContent = "暂停";
+    tick();
+  } else {
+    playables().forEach((el) => el.pause());
+    $("#play").textContent = "播放";
+  }
+}
+function tick() {
+  cancelAnimationFrame(S.raf);
+  const playing = playables().find((el) => !el.paused && !el.ended);
+  if (!playing) return;
+  const at = playing.currentTime;
+  playables().forEach((el) => {
+    if (el !== playing && !el.paused && Math.abs(el.currentTime - at) > 0.1 && at < (el.duration || 0)) {
+      el.currentTime = at;
+    }
+  });
+  update(at);
+  S.raf = requestAnimationFrame(tick);
+}
+function update(time) {
+  const total = S.bundle?.duration.timeline_s || 0;
+  $("#time").textContent = `${fmt(time)} / ${fmt(total)} s`;
+  const playhead = $("#playhead");
+  if (playhead) playhead.style.left = `${labelWidth() + time * S.pps}px`;
+  const hits = [];
+  (S.bundle?.lanes || []).forEach((lane) => lane.items.forEach((item) => {
+    if (item.start_s <= time && time <= item.end_s) hits.push([lane.title, item.label]);
+  }));
+  $("#active").className = hits.length ? "" : "empty";
+  $("#active").innerHTML = hits.length
+    ? hits.map(([lane, label]) => (
+      `<div class="row"><span>${esc(lane)}</span><span>${esc(label)}</span></div>`
+    )).join("")
+    : "—";
+}
+function labelWidth() {
+  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--label-w"));
+  return Number.isFinite(value) ? value : 148;
+}
+// 事件在轴上是一条窄竖线，线旁常显类型标签。标签优先挂右侧，右端放不下就改挂左侧；
+// 四行都排不下时标签让位，竖线仍保留（事件不能凭空消失）。
+const EVENT_MARK_ROWS = [3, 17, 31, 45];
+const MARK_GAP = 9;
+function layoutEventMarks(timeline) {
+  timeline.querySelectorAll(".track").forEach((track) => {
+    const tags = [...track.querySelectorAll(".event-tag")];
+    if (!tags.length) return;
+    const limit = track.clientWidth;
+    const rowEnd = EVENT_MARK_ROWS.map(() => -Infinity);
+    tags.forEach((tag) => {
+      const marker = parseFloat(tag.dataset.at) || 0;
+      const width = tag.offsetWidth;
+      let left = marker + MARK_GAP;
+      if (left + width > limit) left = Math.max(0, marker - MARK_GAP - width);
+      const end = left + width;
+      const row = end > limit ? -1 : rowEnd.findIndex((prev) => left >= prev + 3);
+      if (row >= 0) {
+        tag.hidden = false;
+        tag.style.left = `${left}px`;
+        tag.style.top = `${EVENT_MARK_ROWS[row]}px`;
+        rowEnd[row] = end;
+      } else {
+        tag.hidden = true;
+      }
+    });
+  });
+}
+function renderTimeline() {
+  const bundle = S.bundle;
+  if (!bundle) return;
+  S.pps = Number($("#zoom").value) || S.pps;
+  const query = $("#itemSearch").value.toLowerCase();
+  const total = bundle.duration.timeline_s || 1;
+  const width = Math.max(720, Math.ceil(total * S.pps));
+  const step = total > 120 ? 30 : total > 40 ? 10 : 5;
+  let ticks = "";
+  for (let at = 0; at <= total; at += step) {
+    ticks += `<span class="tick" style="left:${at * S.pps}px">${at}s</span>`;
+  }
+  const lanes = bundle.lanes.map((lane) => {
+    const tags = [];
+    const items = lane.items
+      .filter((item) => !query || item.search_text.toLowerCase().includes(query))
+      .map((item) => {
+        const left = item.start_s * S.pps;
+        const itemWidth = Math.max(8, (item.end_s - item.start_s) * S.pps);
+        const modifiers = (item.status === "silent" ? " silent" : "")
+          + (item.point ? ` point ${esc(item.kind)}` : "");
+        const span = item.point ? `@ ${fmt(item.start_s)} s` : `${fmt(item.start_s)}–${fmt(item.end_s)} s`;
+        if (item.point) tags.push({ id: item.id, label: item.label, kind: item.kind,
+                                    status: item.status, at: left });
+        return `<button type="button" class="item ${esc(lane.kind)}${modifiers}"`
+          + ` data-id="${esc(item.id)}" data-lane="${esc(lane.id)}"`
+          + ` style="left:${left}px;width:${itemWidth}px"`
+          + ` title="${esc(item.label)} · ${span}"`
+          + ` aria-label="${esc(`${lane.title}：${item.label}，${span}`)}">${esc(item.point ? "" : item.label)}</button>`;
+      }).join("");
+    // 标签只是把竖线的类型写出来，本身不做无障碍节点：可选中的是那条竖线（带 aria-label），
+    // 标签若也做成按钮会让每个事件在 Tab 顺序里出现两次。
+    const tagHtml = tags.map((tag) => `<span class="event-tag${tag.kind === "cancel" ? " cancel" : ""}`
+      + `${tag.status === "silent" ? " silent" : ""}"`
+      + ` data-id="${esc(tag.id)}" data-lane="${esc(lane.id)}" data-at="${tag.at}" style="left:0"`
+      + ` aria-hidden="true">${esc(tag.label)}</span>`).join("");
+    return `<div class="lane${tags.length ? " point-lane" : ""}"><div class="lane-label" title="${esc(lane.title)}">`
+      + `<i class="swatch" style="background:${LANE_COLORS[lane.kind] || "var(--axis)"}"></i>`
+      + `${esc(lane.title)} <small>(${lane.items.length})</small></div>`
+      + `<div class="track" data-lane="${esc(lane.id)}" style="width:${width}px">${items}${tagHtml}</div></div>`;
+  }).join("");
+  const timeline = $("#timeline");
+  timeline.style.setProperty("--pps", `${S.pps}px`);
+  timeline.style.width = `${width + labelWidth()}px`;
+  const mediaEnd = bundle.duration.media_end_s;
+  const endMark = mediaEnd && bundle.duration.timeline_s > mediaEnd + 0.15
+    ? `<div class="media-end" style="left:${labelWidth() + mediaEnd * S.pps}px" title="媒体结束 ${fmt(mediaEnd)} s">`
+      + `<span>媒体结束 ${fmt(mediaEnd)} s</span></div>`
+    : "";
+  timeline.innerHTML = `<div class="ruler" style="width:${width}px;left:${labelWidth()}px">${ticks}</div>`
+    + lanes + endMark + `<div class="playhead" id="playhead"></div>`;
+  layoutEventMarks(timeline);
+  if (S.selected) {
+    // 竖线与标签是同一个事件的两种呈现，选中时一起高亮
+    timeline.querySelectorAll(`.item[data-id="${CSS.escape(S.selected.id)}"],`
+      + ` .event-tag[data-id="${CSS.escape(S.selected.id)}"]`)
+      .forEach((element) => element.classList.add("selected"));
+  }
+  timeline.querySelectorAll(".item, .event-tag").forEach((element) => {
+    element.addEventListener("click", () => selectItem(element.dataset.id));
+    element.addEventListener("mouseenter", (event) => showTooltip(event, element.dataset.lane, element.dataset.id));
+    element.addEventListener("mousemove", (event) => showTooltip(event, element.dataset.lane, element.dataset.id));
+    element.addEventListener("mouseleave", hideTooltip);
+    element.addEventListener("focus", () => {
+      const lane = S.bundle.lanes.find((row) => row.id === element.dataset.lane);
+      $("#inspector").textContent = JSON.stringify(
+        { lane: lane?.title, ...lane?.items.find((row) => row.id === element.dataset.id) }, null, 2);
+    });
+  });
+  timeline.querySelectorAll(".track").forEach((track) => {
+    track.addEventListener("click", (event) => {
+      if (event.target !== track) return;
+      seek((event.clientX - track.getBoundingClientRect().left) / S.pps);
+    });
+  });
+  update(master()?.currentTime || 0);
+}
+function renderTable() {
+  const rows = [];
+  (S.bundle?.lanes || []).forEach((lane) => lane.items.forEach((item) => {
+    rows.push(`<tr><td>${esc(lane.title)}</td><td>${esc(item.label)}</td>`
+      + `<td class="num">${fmt(item.start_s)}</td><td class="num">${fmt(item.end_s)}</td>`
+      + `<td>${esc(item.source_ref)}</td></tr>`);
+  }));
+  $("#tableBody").innerHTML = rows.join("") || `<tr><td colspan="5">无条目</td></tr>`;
+}
+function showTooltip(event, laneId, itemId) {
+  const lane = S.bundle?.lanes.find((row) => row.id === laneId);
+  const item = lane?.items.find((row) => row.id === itemId);
+  if (!item) return;
+  const box = $("#tooltip");
+  box.innerHTML = `<b>${esc(item.label)}</b>`
+    + `<div>${esc(lane.title)} · ${fmt(item.start_s)}–${fmt(item.end_s)} s</div>`
+    + `<div>来源：${esc(item.source_ref)}</div>`;
+  box.hidden = false;
+  box.style.left = `${Math.min(event.clientX + 14, innerWidth - 372)}px`;
+  box.style.top = `${event.clientY + 16}px`;
+}
+function hideTooltip() { $("#tooltip").hidden = true; }
+
+function selectItem(itemId, { jump = true } = {}) {
+  const lanes = S.bundle?.lanes || [];
+  let found = null;
+  lanes.forEach((lane) => {
+    const item = lane.items.find((row) => row.id === itemId);
+    if (item) found = { lane, item };
+  });
+  if (!found) return;
+  S.selected = found.item;
+  $("#inspector").textContent = JSON.stringify({ lane: found.lane.title, ...found.item }, null, 2);
+  document.querySelectorAll(".item.selected, .event-tag.selected")
+    .forEach((el) => el.classList.remove("selected"));
+  document.querySelectorAll(`.item[data-id="${CSS.escape(itemId)}"],`
+    + ` .event-tag[data-id="${CSS.escape(itemId)}"]`)
+    .forEach((el) => el.classList.add("selected"));
+  if (jump) seek(found.item.start_s);
+  saveHash(jump ? found.item.start_s : undefined, itemId);
+}
+function saveHash(time, item = S.selected?.id) {
+  if (!S.bundle) return;
+  const query = params();
+  query.set("t", fmt(time ?? master()?.currentTime ?? 0));
+  query.set("zoom", S.pps);
+  if (item) query.set("item", item);
+  history.replaceState(null, "", `#${query}`);
+}
+
+els.batch.onchange = () => chooseBatch(new URLSearchParams());
+els.run.onchange = () => chooseRun(new URLSearchParams());
+els.subset.onchange = () => chooseSubset(new URLSearchParams());
+els.case.onchange = () => loadCase(new URLSearchParams());
+$("#caseSearch").oninput = () => chooseSubset(new URLSearchParams());
+$("#itemSearch").oninput = () => { renderTimeline(); renderTable(); };
+$("#zoom").oninput = () => { renderTimeline(); renderTable(); saveHash(); };
+matchMedia("(max-width: 900px)").addEventListener("change", () => renderTimeline());
+$("#play").onclick = toggle;
+$("#back").onclick = () => seek((master()?.currentTime || 0) - 1);
+$("#forward").onclick = () => seek((master()?.currentTime || 0) + 1);
+$("#rate").onchange = () => playables().forEach((el) => { el.playbackRate = Number($("#rate").value); });
+$("#gainInput").oninput = () => { ensureAudioGraph(); applyGains(); };
+$("#gainOutput").oninput = () => { ensureAudioGraph(); applyGains(); };
+$("#muteInput").onchange = (event) => {
+  els.input.muted = event.target.checked;
+  els.video.muted = event.target.checked || Boolean(S.bundle?.media.input_audio.available);
+  applyGains();
+};
+$("#muteOutput").onchange = (event) => { els.output.muted = event.target.checked; applyGains(); };
+$("#toggleTable").onclick = (event) => {
+  const on = !document.body.classList.contains("as-table");
+  document.body.classList.toggle("as-table", on);
+  event.currentTarget.setAttribute("aria-pressed", String(on));
+  event.currentTarget.textContent = on ? "时间轴视图" : "表格视图";
+};
+[els.video, els.input, els.output].forEach((el) => {
+  el.addEventListener("play", tick);
+  el.addEventListener("pause", () => {
+    if (!playables().some((row) => !row.paused && !row.ended)) {
+      $("#play").textContent = "播放";
+      cancelAnimationFrame(S.raf);
+    }
+  });
+});
+els.video.addEventListener("error", onVideoError);
+addEventListener("keydown", (event) => {
+  if (event.target.matches("input, select, textarea")) return;
+  if (event.code === "Space") { event.preventDefault(); toggle(); }
+  if (event.code === "ArrowLeft") { event.preventDefault(); seek((master()?.currentTime || 0) - 0.5); }
+  if (event.code === "ArrowRight") { event.preventDefault(); seek((master()?.currentTime || 0) + 0.5); }
+});
+addEventListener("hashchange", () => {
+  const state = hashState();
+  if (state.get("case") !== els.case.value) return loadCase(state);
+  const at = Number(state.get("t"));
+  if (Number.isFinite(at)) seek(at);
+});
+init();
+</script>
+</body>
+</html>

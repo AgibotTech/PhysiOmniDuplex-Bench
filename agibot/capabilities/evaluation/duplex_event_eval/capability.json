@@ -1,0 +1,94 @@
+{
+  "schema_version": "1",
+  "name": "duplex_event_eval",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "execute",
+  "domain": "evaluation",
+  "title": "按事件窗口判 FDB 的起轮与沉默",
+  "summary": "读一个样本目录的 annotation.json（真值窗口与 pauses）与 run.json（被测系统事件流、音频 onset），逐窗口判：响应是否在窗口结束后、下一个窗口开始前被创建（signal 起轮）；该响应对应的首个音频是否落在同一区间（音频起轮）或只是最终出过声；用户打断前后是否发出了取消上一轮（cancellation signal）；pause 之后、窗口结束之前是否提前起轮。纯事件、零模型调用、不解码音频。音频必须配到窗口内创建的那条响应，所以音频率天然不超过 signal 率。只回答「该不该接、接没接上」；与 `full_duplex_bench` 汇总报告的区别是本能力只做逐 case 判定。",
+  "entrypoint": "agibot.capabilities.evaluation.duplex_event_eval.evaluate:DuplexEventEvalTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "case_dir": {
+      "media": "dir",
+      "description": "样本目录：annotation.json（窗口 + pauses）+ run.json（events / audio_onsets / input_duration_s）",
+      "required": true
+    }
+  },
+  "params": {},
+  "outputs": {
+    "result": {
+      "media": "json",
+      "description": "逐窗口判定（created_after / audio_after / audio_any / prev_canceled / 两个从窗口 end 起算的延迟）与逐 pause 判定，含 room_s 与占位窗计数"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "result",
+      "suffix": ".json"
+    },
+    "naming": "custom"
+  },
+  "effects": {
+    "read_only": true,
+    "network": [],
+    "external_process": false,
+    "requires": []
+  },
+  "cost": {
+    "class": "cheap",
+    "model_calls": "none",
+    "billable": false
+  },
+  "runtime": {
+    "uses_model": false,
+    "auto_wires_client": false,
+    "resumable": true,
+    "timeout_s": null
+  },
+  "evidence": {
+    "verified_by": [],
+    "verifies": []
+  },
+  "discovery": {
+    "cli_name": "duplex_event_eval",
+    "tags": [
+      "evaluation",
+      "duplex",
+      "event"
+    ],
+    "examples": [
+      "python3 bench_cli.py duplex_event_eval --case-dir output/fdb_x/001_cases/timing/st_001",
+      "python3 bench_cli.py duplex_event_eval --help"
+    ],
+    "cli": {
+      "run_args": true,
+      "extra_args": [
+        {
+          "flags": [
+            "--case-dir"
+          ],
+          "dest": "case_dir",
+          "type": null,
+          "required": true,
+          "help": "样本目录（annotation.json + run.json）"
+        }
+      ],
+      "help": "按 annotation 事件窗口判起轮与沉默（纯事件，零模型调用）",
+      "order": 57
+    }
+  },
+  "refs": {
+    "config": "configs/capabilities/duplex_event_eval.json",
+    "prompts": [],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-29",
+    "notes": "FDB 的唯一评分口径。run 级汇总与报告由 workflow.full_duplex_bench.event_metrics 做，逐 case 判据就是本能力；口径细则见 docs/reference/fdb_metrics.md。"
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "schema_version": "1",
+  "name": "speaker_description_judge",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "execute",
+  "domain": "evaluation",
+  "title": "判「模型给的说话人描述」与金标是不是同一个人",
+  "summary": "输入一对文本：人工标注的金标人物描述（如「戴黑框眼镜的长发年轻女性，身穿黑白拼色V领毛衣」），与被测系统在整场里为同一个说话人给过的全部描述，判它们是不是同一个人，给 0–5 分（`score >= 3` 记 `same_person`）。**必须用模型判**：同一张脸可以写成「戴黑框眼镜的长发年轻女性」，也可以写成「穿毛衣戴眼镜的女士」，字符重叠与关键词命中都会把它判成两个人——那量的是措辞不是识别能力。整场描述一起送进去，顺带判「前后是否一致」：同一个人在三拍里被写成三个完全不同的样子，本身就没认出这个人。判据不判「描述好不好」，金标描述本身的质量由数据侧负责；没有金标描述的对由 `perception_eval.description_pairs` 提前剔除，不进本能力。**与 `perception_eval` 的区别**：那个零模型调用、只负责把该判的对配好（同一标签跨拍聚合、按映射落到 GT 说话人），这里负责语义判分。",
+  "entrypoint": "agibot.capabilities.evaluation.speaker_description_judge.judge:SpeakerDescriptionJudgeTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "case": {
+      "media": "json",
+      "required": true,
+      "description": "一对判定材料（JSON 字符串或对象）：case_id / speaker / gold（金标描述，必填非空）/ model_descriptions（模型给过的全部描述，≥1 条）"
+    }
+  },
+  "params": {},
+  "outputs": {
+    "result": {
+      "media": "json",
+      "description": "score（0–5 或 null）、same_person（score>=3）、missing、contradicted、consistent、analysis、skipped_reason、judged_by、rubric_version、金标与模型描述原文、raw（模型原始输出截断 2000 字）"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "result",
+      "suffix": ".json",
+      "suffix_declared_in_code": true
+    }
+  },
+  "effects": {
+    "read_only": true,
+    "network": ["gpt_oss"],
+    "writes": [],
+    "requires": ["service:gpt_oss"]
+  },
+  "cost": {
+    "class": "standard",
+    "model_calls": "one",
+    "billable": true
+  },
+  "runtime": {
+    "uses_model": true,
+    "auto_wires_client": true,
+    "resumable": true
+  },
+  "evidence": {},
+  "discovery": {
+    "tags": [
+      "evaluation",
+      "judge",
+      "perception",
+      "speaker"
+    ]
+  },
+  "refs": {
+    "config": "configs/capabilities/speaker_description_judge.json",
+    "prompts": [
+      "description_judge"
+    ],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-21",
+    "notes": "没有 cli_name：吃的是「一对描述」，单独跑 CLI 没有意义。temperature=0 写死；改任何一条评分锚点都要把 RUBRIC_VERSION 加一，否则两批分数不可比。解析不出分数记 score=null 而不是猜一个中位数。"
+  }
+}

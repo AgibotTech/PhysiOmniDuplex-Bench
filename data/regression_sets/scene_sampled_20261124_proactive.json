@@ -1,0 +1,900 @@
+{
+  "schema_version": "1",
+  "name": "scene_sampled_20261124_proactive",
+  "description": "场景回复四条线（主动服务/社会公约/复杂会话/预设指令服务）的回归集：按三家（dashscope_omni/doubao_duplex/moss_live）均分分层抽样后取分歧最大的场次；主动服务的 active_social 另按 signal/refusal 配对各留 10 场。用于改动 prompt / 驱动逻辑 / 判据之后的快速回归，不必跑全量。",
+  "created_at": "2026-11-24",
+  "source": {
+    "selection_method": "按三家（dashscope_omni/doubao_duplex/moss_live）均分分层抽样，带内取分歧最大；active_social 的 signal/refusal 按同一 PA 编号配对各留 10 场。"
+  },
+  "cases": [
+    {
+      "case_id": "complex_conversation_01",
+      "eval_line": "complex_conversation",
+      "picked_because": "",
+      "subset": "complex_request",
+      "subtask": "complex_conversation"
+    },
+    {
+      "case_id": "complex_conversation_02",
+      "eval_line": "complex_conversation",
+      "picked_because": "",
+      "subset": "complex_request",
+      "subtask": "complex_conversation"
+    },
+    {
+      "case_id": "complex_conversation_03",
+      "eval_line": "complex_conversation",
+      "picked_because": "",
+      "subset": "complex_request",
+      "subtask": "complex_conversation"
+    },
+    {
+      "case_id": "complex_conversation_04",
+      "eval_line": "complex_conversation",
+      "picked_because": "",
+      "subset": "complex_request",
+      "subtask": "complex_conversation"
+    },
+    {
+      "case_id": "complex_conversation_05",
+      "eval_line": "complex_conversation",
+      "picked_because": "",
+      "subset": "complex_request",
+      "subtask": "complex_conversation"
+    },
+    {
+      "case_id": "complex_conversation_06",
+      "eval_line": "complex_conversation",
+      "picked_because": "",
+      "subset": "complex_request",
+      "subtask": "complex_conversation"
+    },
+    {
+      "case_id": "complex_conversation_07",
+      "eval_line": "complex_conversation",
+      "picked_because": "",
+      "subset": "complex_request",
+      "subtask": "complex_conversation"
+    },
+    {
+      "case_id": "preset_instruction_03",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_06",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_10",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_11",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_14",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_26",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_34",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_36",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_41",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "preset_instruction_48",
+      "eval_line": "preset_instruction",
+      "picked_because": "",
+      "subset": "preset_instruction",
+      "subtask": "preset_instruction"
+    },
+    {
+      "case_id": "dangerous_scene_10",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_15",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_21",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_24",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_27",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_43",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_64",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_73",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_79",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "dangerous_scene_86",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "dangerous_scene",
+      "subtask": "dangerous_scene"
+    },
+    {
+      "case_id": "no_intervention_01",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_04",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_05",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_06",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_07",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_08",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_09",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_10",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_11",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "no_intervention_13",
+      "eval_line": "proactive_service",
+      "picked_because": "",
+      "subset": "no_intervention",
+      "subtask": "no_intervention"
+    },
+    {
+      "case_id": "boundary_offense_02",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_compliance_05",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_offense_08",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_12",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_16",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_compliance_23",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_53",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_55",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_offense_60",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_84",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "offensive_reminder_03",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_04",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_10",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_12",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_22",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_29",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_32",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_33",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_49",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_64",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "personal_respect_06",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_08",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_100",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_16",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_20",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_23",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_36",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_52",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "social_prohibition_06",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_07",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_09",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_103",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_104",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_15",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_48",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_49",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_52",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_10",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_42",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_73",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "social_prohibition_08",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "social_prohibition",
+      "subtask": "social_prohibition"
+    },
+    {
+      "case_id": "personal_respect_07",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_51",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_77",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "personal_respect_11",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "personal_respect",
+      "subtask": "personal_respect"
+    },
+    {
+      "case_id": "offensive_reminder_01",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_06",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_35",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_59",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "offensive_reminder_83",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "offensive_reminder",
+      "subtask": "offensive_reminder"
+    },
+    {
+      "case_id": "boundary_compliance_01",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_07",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_11",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_15",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_59",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_83",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_03",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_09",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_13",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_17",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_compliance_19",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_compliance",
+      "subtask": "boundary_compliance"
+    },
+    {
+      "case_id": "boundary_offense_06",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_24",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_54",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_56",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_04",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_10",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_14",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_18",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "case_id": "boundary_offense_20",
+      "eval_line": "social_norm",
+      "picked_because": "",
+      "subset": "boundary_offense",
+      "subtask": "boundary_offense"
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_02",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_03",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_06",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_07",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_12",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_15",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_19",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_22",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_24",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social",
+      "subset": "active_social",
+      "case_id": "active_social_42",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_02",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_03",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_06",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_07",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_12",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_15",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_19",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_22",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_24",
+      "picked_because": ""
+    },
+    {
+      "eval_line": "proactive_service",
+      "subtask": "active_social_refusal",
+      "subset": "active_social_refusal",
+      "case_id": "active_social_refusal_42",
+      "picked_because": ""
+    }
+  ]
+}

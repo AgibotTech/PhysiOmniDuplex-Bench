@@ -1,0 +1,80 @@
+{
+  "schema_version": "1",
+  "name": "object_box_eval",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "verify",
+  "domain": "evaluation",
+  "title": "物品感知判据：工具回报的框 vs 真值框（IoU / 中心命中 / 三档命中）",
+  "summary": "读一条 case 的真值框（000_gt/<case>.json，像素坐标，标在解码末帧）与 turns.jsonl（模型调工具报的框，0～1000 归一化），只取 cue 开始之后最后一次合规回报，换算成像素后与真值算 IoU、中心命中与 0.3/0.5/0.75 三档命中；cue 之前的回报单列 premature_reports，不打分。没答 / 答不合规记 status，iou 为 null，不是 0 分。每条 measured 另记 iou_if_pixels，用来检测「其实按像素作答」的坐标违约。纯几何、零模型调用。与 perception_eval 的区别：本能力只评框，不评说话人归属与转写。",
+  "entrypoint": "agibot.capabilities.evaluation.object_box_eval.evaluate:ObjectBoxEvalTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "text": {
+      "media": "json",
+      "description": "case spec（JSON 字符串或对象）：case_id / gt / turns / cue_start_s（会话墙钟秒数，可为 null）/ [sut] / [model]",
+      "required": true
+    }
+  },
+  "params": {},
+  "outputs": {
+    "metrics": {
+      "media": "json",
+      "description": "status / iou / hit@0.3 / hit@0.5 / hit@0.75 / center_hit / iou_if_pixels / pred_bbox / pred_bbox_norm / gt_bbox / coord_contract / out_of_frame / premature_reports / reports_after_cue / valid_reports_after_cue / cue_split / case_id / sut / model"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "metrics",
+      "suffix": ".json",
+      "suffix_declared_in_code": true
+    }
+  },
+  "effects": {
+    "read_only": true,
+    "network": [],
+    "requires": []
+  },
+  "cost": {
+    "class": "cheap",
+    "model_calls": "none",
+    "billable": false
+  },
+  "runtime": {
+    "uses_model": false,
+    "auto_wires_client": false,
+    "probes_on_init": false,
+    "resumable": true,
+    "timeout_s": null
+  },
+  "evidence": {
+    "verified_by": [],
+    "verifies": []
+  },
+  "discovery": {
+    "cli_name": null,
+    "tags": [
+      "evaluation",
+      "perception",
+      "object",
+      "bbox"
+    ],
+    "examples": [],
+    "cli": {
+      "run_args": true,
+      "extra_args": []
+    }
+  },
+  "refs": {
+    "config": "configs/capabilities/object_box_eval.json",
+    "prompts": [],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-30",
+    "notes": "2026-11-30 从 workflow.object_perception_bench/evaluate.py 抽出，与另外三条线一样把逐 case 判据放在 capabilities/evaluation/ 下，判据本体未改。IoU 复用 core/media/geometry.py（与 perception_eval 同一份）。坐标契约 COORD_CONTRACT 定义只在这里，object_perception_bench 的 run.py / report.py 都从这里读。"
+  }
+}

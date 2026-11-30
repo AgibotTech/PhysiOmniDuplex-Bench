@@ -1,0 +1,484 @@
+{
+  "schema_version": "1",
+  "name": "workflow.full_duplex_bench",
+  "version": "1.0.0",
+  "kind": "workflow",
+  "role": "execute",
+  "domain": "workflow",
+  "title": "Full-Duplex-Bench 全双工评测（离线音频）",
+  "summary": "把自采视频 case 集（data/cases/fdb，--case-spec）摊平成样本目录，跑被测系统得到与输入同时间轴的模型轨，再按事件窗口算：该接时有没有起轮、音频有没有跟上、从窗口结束起算的起轮时延、被打断前后有没有取消上一轮、用户停顿后有没有提前起跑；并按子集写事件级报告。被测系统可换：真实双工（DashScope omni-realtime / MOSS moss-live-1.0 / 豆包 Doubao-Seed-Realtime / Azure GPT-Realtime-2.1 / Gemini 3.8 Live）、数据集里已有的模型轨、或只摊平不跑。可选 --video 把每条样本渲染成双轨波形 mp4。判据只读两条音轨的事件，不读模型文本；与 `perception_bench` 的区别是本链路只判时机，不看画面理解与说话人归属。",
+  "entrypoint": "agibot.workflows.full_duplex_bench.run:run",
+  "invocation": {
+    "mode": "program",
+    "legacy_handler": "agibot.cli.legacy_main:_run_full_duplex_bench_workflow"
+  },
+  "inputs": {},
+  "params": {
+    "run_dir": {
+      "type": "string",
+      "default": null,
+      "description": "本次运行的输出目录（由 CLI 层按 --name/--start-time 解析）"
+    },
+    "subsets": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑指定子集名（timing / nontiming）；默认排除 nontiming"
+    },
+    "limit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑前 N 个样本（摊平后就截断，便于冒烟）"
+    },
+    "sut_kind": {
+      "type": "string",
+      "default": "dashscope_duplex",
+      "enum": [
+        "dashscope_duplex",
+        "moss_live",
+        "doubao_duplex",
+        "gpt_realtime",
+        "gemini_live",
+        "existing",
+        "none"
+      ],
+      "description": "被测系统：dashscope_duplex=DashScope 真实双工；moss_live=MOSS moss-live-1.0（无 commit、自己判轮次、服务端自动打断）；doubao_duplex=豆包 Doubao-Seed-Realtime-1.0（模型号 1.3.0.0：认视频帧、会主动打断并发显式 response.canceled；fdb 不发收尾 commit）；gpt_realtime=Azure OpenAI GPT-Realtime-2.1（GA v1，--model 表示 Azure deployment name，默认同名部署）；gemini_live=Gemini 3.8 Live（Developer API + API key；没有 commit / response.create，唯一的邀请是 clientContent(turnComplete=true)）；existing=用数据集里已有的 output.wav；none=只摊平不跑"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "被测模型 id；不给则按 sut_kind 取默认（dashscope_duplex → qwen3.8-omni-flash-realtime，moss_live → moss-live-1.0，doubao_duplex → 1.3.0.0（豆包只支持这一个模型号），gemini_live → gemini-3.8-live）；gpt_realtime 下该参数表示 Azure deployment name，默认 GPT-Realtime-2.1"
+    },
+    "voice": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "输出音色（dashscope_duplex / doubao_duplex / gemini_live / gpt_realtime 生效）；不给则 dashscope 取 Tina、doubao 取 zh_female_vv_jupiter_bigtts、gemini 取 Aoede、gpt 取 marin"
+    },
+    "existing_root": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "sut_kind=existing 时，按 <case_id>/output.wav 去这个目录找模型轨"
+    },
+    "video": {
+      "type": "boolean",
+      "default": false,
+      "description": "额外把每条样本渲染成 mp4（用户轨 + 模型轨上下叠 + 混合音轨），零模型调用"
+    },
+    "ctx": {
+      "type": "string",
+      "required": false,
+      "description": "注入的 RunContext（记账用，可不传）"
+    },
+    "case_spec": {
+      "type": "string",
+      "default": null,
+      "description": "自采视频 case 集目录（如 data/cases/fdb）"
+    },
+    "frames": {
+      "type": "boolean",
+      "default": true,
+      "description": "把 case 目录里 input.mp4 按 --fps 现抽的帧推给支持视觉的 SUT（五家都支持：豆包 1.3.0.0 / MOSS / dashscope omni-realtime / GPT Realtime / Gemini（服务端固定按 1 FPS 处理））。**默认开**：这条线测的是多模全双工，不推画面就只剩音频双工。纯音频对照批用 `--no-frames`。按文档正常推：帧进图像缓冲区、随音频一起提交，没有「生成窗口内丢弃」的文档依据"
+    },
+    "fps": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "推帧率（帧/秒），只在 frames=true 时生效。**不给就按该家默认**：`gemini_live` 1.0（厂商文档写明服务端只按 1 FPS 处理，再高也没用），其余 2.0（豆包网关上限）。换 fps 就是换一份输入，`session.fps` 会记进去",
+      "default": null
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "被测系统的系统提示；不给则按 case 的 media.language 选（中文素材用中文提示），没写语言才回落英文默认。提示语言与素材不一致会让回复语言变，进而污染全部时序指标"
+    },
+    "tick_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "输出写游标粒度（ms）。不给就用该家的默认值（各家都是 30）",
+      "cli": {
+        "flags": [
+          "--tick-ms"
+        ],
+        "dest": "tick_ms",
+        "type": "int"
+      }
+    },
+    "chunk_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "上行音频分块（ms）。不给就用该家的默认值，五家当前都是 20（豆包只接受 20）",
+      "cli": {
+        "flags": [
+          "--chunk-ms"
+        ],
+        "dest": "chunk_ms",
+        "type": "int"
+      }
+    },
+    "flush_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null,
+      "description": "输入放完后继续推静音多久（s）。不给就用该家默认：五家统一 8。收尾窗口短了拿不到 response.done，还会把整轮音频丢掉。",
+      "cli": {
+        "flags": [
+          "--flush-s"
+        ],
+        "dest": "flush_s",
+        "type": "float"
+      }
+    },
+    "silence_duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "服务端 VAD 判停静音时长（ms）。只对 omni / gpt 生效；不给用 500",
+      "cli": {
+        "flags": [
+          "--silence-duration-ms"
+        ],
+        "dest": "silence_duration_ms",
+        "type": "int"
+      }
+    },
+    "interrupt_response": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "default": null,
+      "description": "服务端 VAD 是否在用户开口时取消正在生成的回复（只对 omni / gpt 生效；豆包/MOSS 由服务端自己判，这个值无效但照样记进指纹）。**默认 true**——全双工要测的就是打断；关掉等于让该家没有打断能力。",
+      "cli": {
+        "flags": [
+          "--interrupt-response"
+        ],
+        "dest": "interrupt_response",
+        "action": "store_true",
+        "default": null,
+        "nargs": 0
+      }
+    },
+    "reasoning_effort": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "GPT Realtime 的 `session.reasoning.effort`（只对 gpt_realtime 生效；五档 minimal / low / medium / high / xhigh）。不给就不下发，用本家默认的 `low`——**它直接改变首字延迟**，所以写进会话指纹、换档会触发重跑。",
+      "cli": {
+        "flags": [
+          "--reasoning-effort"
+        ],
+        "dest": "reasoning_effort",
+        "default": null,
+        "help": "GPT Realtime 的 session.reasoning.effort（只对该家生效）；不给就不下发，用服务端默认的 low。换档会改变首字延迟，写进会话指纹",
+        "choices": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      }
+    },
+    "turn_detection": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "服务端 VAD 的判停类型（只对 dashscope_duplex / gpt_realtime 生效；豆包/MOSS/Gemini 没有这个旋钮，传非默认值会在花钱前报错）。server_vad = 声学阈值判停（默认）；semantic_vad = 语义判停；semantic_vad_ec = 百炼 3.8 专属的客服口径，更易检测到用户说话并打断，gpt 没有这一档。**语义判停是另一种判停机制**，写进会话指纹、换档会触发重跑，与 server_vad 批不可直接相减。",
+      "cli": {
+        "flags": [
+          "--turn-detection"
+        ],
+        "dest": "turn_detection",
+        "default": null,
+        "help": "VAD 判停类型（omni: server_vad / semantic_vad / semantic_vad_ec；gpt: server_vad / semantic_vad）；不给用 server_vad。换档写进会话指纹",
+        "choices": [
+          "server_vad",
+          "semantic_vad",
+          "semantic_vad_ec"
+        ]
+      }
+    },
+    "eagerness": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "GPT Realtime semantic_vad 的 eagerness 档位（只在 gpt_realtime 且 --turn-detection semantic_vad 时有效，其余组合会在花钱前报错）。low = 让用户慢慢说；medium；high = 尽快切分；auto = 官方默认（等价 medium）。不给时在 semantic_vad 下用 auto。",
+      "cli": {
+        "flags": [
+          "--eagerness"
+        ],
+        "dest": "eagerness",
+        "default": null,
+        "help": "GPT semantic_vad 的 eagerness（low / medium / high / auto）；只在 gpt_realtime + --turn-detection semantic_vad 时有效",
+        "choices": [
+          "low",
+          "medium",
+          "high",
+          "auto"
+        ]
+      }
+    },
+    "retry_underrun": {
+      "type": "integer",
+      "default": 0,
+      "description": "同一场首跑出现播放欠载（`playback.max_continuous_s >= 0.3 s`，即服务端吐得比实时慢）时，最多再跑几次。**0 = 关闭**，默认关闭。首跑产物留档在 `_attempt1/`，`run.json.retry.history` 记着每一次的 `max_continuous_s` / `underrun_s` / `flush_s`；报告里时序类指标读首跑、内容类读重跑。判据只看到达节奏、不看模型输出。**重跑那一次把 `flush_s` 放大到 20 s**（首跑仍按该家默认）：8 s 窗口会把起轮晚、或一轮说 18 s 的场次硬切在 `total_ticks` 上，连 `generation_complete` 都不来。",
+      "cli": {
+        "flags": [
+          "--retry-underrun"
+        ],
+        "dest": "retry_underrun",
+        "type": "int",
+        "default": 0,
+        "help": "首跑播放欠载（max_continuous_s ≥ 0.3 s）时最多再跑几次；0 = 关闭（默认）。首跑留档 _attempt1/，重跑那一次把 flush_s 放大到 20 s"
+      }
+    }
+  },
+  "outputs": {
+    "report": {
+      "media": "json",
+      "description": "`<run_dir>/_run/report.json` 与 `report.md`：按子集分项、未计入样本清单"
+    }
+  },
+  "effects": {
+    "read_only": false,
+    "network": [
+      "dashscope",
+      "moss",
+      "doubao",
+      "azure_openai",
+      "google_gemini"
+    ],
+    "writes": [],
+    "external_process": true,
+    "requires": [
+      "credential:dashscope",
+      "credential:moss",
+      "credential:doubao",
+      "binary:ffmpeg",
+      "credential:gpt_realtime",
+      "credential:gemini"
+    ]
+  },
+  "cost": {
+    "class": "expensive",
+    "model_calls": "many",
+    "billable": true
+  },
+  "runtime": {
+    "uses_model": true,
+    "auto_wires_client": false,
+    "resumable": true,
+    "concurrency": "per_run",
+    "injected": [
+      "run_dir",
+      "ctx"
+    ]
+  },
+  "compose": {
+    "uses": [
+      "duplex_video",
+      "fdb_case_pack",
+      "duplex_event_eval"
+    ],
+    "shared": [
+      "agibot.workflows._shared.duplex_report",
+      "agibot.workflows._shared.batch_report",
+      "agibot.workflows._shared.paper_headline"
+    ]
+  },
+  "evidence": {},
+  "discovery": {
+    "cli_name": "full_duplex_bench",
+    "tags": [
+      "workflow",
+      "evaluation",
+      "duplex"
+    ],
+    "examples": [
+      "python3 bench_cli.py fdb --sut existing --limit 2",
+      "python3 bench_cli.py fdb --case-spec data/cases/fdb --subset nontiming --limit 1",
+      "python3 bench_cli.py fdb --help"
+    ],
+    "cli": {
+      "run_args": true,
+      "extra_args": [
+        {
+          "flags": [
+            "--case-spec"
+          ],
+          "dest": "case_spec",
+          "type": null,
+          "default": null,
+          "help": "自采视频 case 集目录（如 data/cases/fdb）"
+        },
+        {
+          "flags": [
+            "--frames"
+          ],
+          "dest": "frames",
+          "type": null,
+          "action": "BooleanOptionalAction",
+          "default": true,
+          "nargs": 0,
+          "required": false,
+          "help": "从 case 目录的 input.mp4 按 --fps 现抽帧推给支持视觉的 SUT（五家都支持，Gemini 服务端固定按 1 FPS 处理）；**默认开**，纯音频对照用 --no-frames。按文档正常推：帧进图像缓冲区、随音频一起提交，没有「生成窗口内丢弃」的文档依据",
+          "metavar": null
+        },
+        {
+          "flags": [
+            "--fps"
+          ],
+          "dest": "fps",
+          "type": "float",
+          "default": null,
+          "required": false,
+          "help": "推帧率（帧/秒），只在 --frames 打开时生效；不给按该家默认（gemini_live 1.0、其余 2.0）。帧是跑批时从 input.mp4 现抽的，不是数据集自带的"
+        },
+        {
+          "flags": [
+            "--instructions"
+          ],
+          "dest": "instructions",
+          "type": null,
+          "default": null,
+          "required": false,
+          "help": "系统提示；不给则按 case 的 media.language 选（中文素材用中文提示）"
+        },
+        {
+          "flags": [
+            "--subset"
+          ],
+          "dest": "subsets",
+          "type": null,
+          "action": "_AppendAction",
+          "required": false,
+          "help": "只跑指定子集（timing / nontiming）；默认排除 nontiming"
+        },
+        {
+          "flags": [
+            "--limit"
+          ],
+          "dest": "limit",
+          "type": "int",
+          "default": null,
+          "required": false,
+          "help": "只跑前 N 个样本（摊平后就截断，便于冒烟）"
+        },
+        {
+          "flags": [
+            "--sut"
+          ],
+          "dest": "sut_kind",
+          "type": null,
+          "default": "dashscope_duplex",
+          "choices": [
+            "dashscope_duplex",
+            "moss_live",
+            "doubao_duplex",
+            "gpt_realtime",
+            "gemini_live",
+            "existing",
+            "none"
+          ],
+          "required": false,
+          "help": "被测系统：dashscope_duplex=DashScope 真实双工；moss_live=MOSS moss-live-1.0（无 commit、自己判轮次、服务端自动打断）；doubao_duplex=豆包 Doubao-Seed-Realtime-1.0（1.3.0.0：认视频帧、会主动打断并发显式 response.canceled）；gpt_realtime=Azure OpenAI GPT-Realtime-2.1；gemini_live=Gemini 3.8 Live（无 commit / response.create）；existing=用数据集里已有的 output.wav；none=只摊平不跑"
+        },
+        {
+          "flags": [
+            "--model"
+          ],
+          "dest": "model",
+          "type": null,
+          "default": null,
+          "required": false,
+          "help": "被测模型 id；不给则按 --sut 取默认（dashscope_duplex → qwen3.8-omni-flash-realtime，moss_live → moss-live-1.0，doubao_duplex → 1.3.0.0，豆包只支持这一个模型号）"
+        },
+        {
+          "flags": [
+            "--voice"
+          ],
+          "dest": "voice",
+          "type": null,
+          "default": null,
+          "required": false,
+          "help": "输出音色（dashscope_duplex / doubao_duplex / gemini_live / gpt_realtime 生效）；不给取 dashscope 的 Tina、doubao 的 zh_female_vv_jupiter_bigtts、gemini 的 Aoede、gpt 的 marin"
+        },
+        {
+          "flags": [
+            "--existing-root"
+          ],
+          "dest": "existing_root",
+          "type": null,
+          "default": null,
+          "required": false,
+          "help": "sut=existing 时按 <case_id>/output.wav 去这个目录找模型轨"
+        },
+        {
+          "flags": [
+            "--video"
+          ],
+          "dest": "video",
+          "type": null,
+          "action": "_StoreTrueAction",
+          "default": false,
+          "required": false,
+          "help": "额外把每条样本渲染成 mp4（用户轨 + 模型轨上下叠 + 混合音轨），零模型调用",
+          "nargs": 0,
+          "choices": null,
+          "metavar": null
+        }
+      ],
+      "help": "Full-Duplex-Bench 全双工评测：摊平自采视频 case 集 → 跑被测系统 → 逐样本算事件窗口指标 → 事件级报告",
+      "order": 57
+    }
+  },
+  "refs": {
+    "config": "configs/workflows/full_duplex_bench.json",
+    "prompts": [
+      "system_sut_en",
+      "system_sut_zh"
+    ],
+    "shared": [
+      "cases/fdb"
+    ]
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-11",
+    "notes": "数据来自自采视频素材；判据口径沿用 Full-Duplex-Bench 的事件窗口定义。"
+  }
+}

@@ -1,0 +1,155 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agibot/eval/schemas/case.schema.json",
+  "$comment": "标准化 case 的声明式约束（一个 case 一个 JSON，目录即批次）。校验器是 agibot/core/schema.py 的够用子集，不许 $ref / oneOf / anyOf / allOf / if。目录一致性（case_id==文件名、eval_line==首段目录、subtask==父目录）表达不了，在 agibot/checks/cases.py 里实现。格式说明见 docs/principles/DATASET_STANDARD.md。",
+  "title": "case",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "version",
+    "case_id",
+    "eval_line",
+    "subtask",
+    "subset",
+    "task",
+    "media"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "1"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "本组数据的版本号。存量 50 场为 0.0.0；2026-11-15 新增的 650 场为 0.0.1。语义变更（真值改写、字段含义变化）必须升版本，纯新增 case 不升"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "必须等于文件名 stem。同一条素材在几条评测线上各有一份 case 时，各线的 case_id 互相独立"
+    },
+    "eval_line": {
+      "type": "string",
+      "enum": [
+        "fdb",
+        "multimodal_perception",
+        "proactive_service",
+        "social_norm",
+        "complex_conversation",
+        "preset_instruction",
+        "translation"
+      ],
+      "description": "评测线：必须等于相对 data/cases/ 的第一段目录名"
+    },
+    "subtask": {
+      "type": "string",
+      "minLength": 1,
+      "description": "子任务：有子目录时等于父目录名；文件直接放在评测线目录下时等于 eval_line"
+    },
+    "subset": {
+      "type": "string",
+      "minLength": 1,
+      "description": "报告分组单位，同时是 fdb_case_pack 的输出目录名。fdb 用 video_pov/video_pause；social_norm 用三个子类名；其余等于 subtask"
+    },
+    "task": {
+      "type": "string",
+      "enum": [
+        "pause_handling",
+        "smooth_turn_taking",
+        "user_interruption",
+        "overlap_handling",
+        "proactive_service",
+        "social_norm",
+        "complex_request",
+        "preset_service",
+        "translation"
+      ],
+      "description": "指标口径，判据按它选分支。fdb 线必须落在四个 FDB 口径里。**感知线没有这个字段**：它 2026-11-26 起用 schema_version 2 与自己的 schema（case.perception.schema.json），真值在 annotation 里"
+    },
+    "media": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "video": {
+          "type": "string",
+          "description": "源视频的相对路径（相对工程根）。与 audio 至少给一个"
+        },
+        "audio": {
+          "type": "string",
+          "description": "纯音频素材的相对路径。与 video 至少给一个"
+        },
+        "clip": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "end_s": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "description": "只取源素材这一段。之后的 mute_spans / windows / spans 时间戳一律相对 clip 起点"
+        },
+        "mute_spans": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "这些区间写成严格零（参考设备播报）。相对 clip 起点"
+        },
+        "pad_end_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "clip 之后再补这么多秒严格零静音、画面定格在最后一帧（该片段视频会重编码）。给被测系统留出回应空当：模型轨按 FDB 口径截到输入等长，空当不够它的回答就被丢掉"
+        },
+        "language": {
+          "type": "string",
+          "description": "ASR 语言提示"
+        }
+      }
+    },
+    "script_text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "POV 剧本全文。内联而不指向 .txt：真值要随 case 一起走"
+    },
+    "annotation": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "标注 / 真值。字段随评测线不同：fdb 要 windows/spans/overlap_kind；场景线要 scenario/expectation/judge_focus；预设指令另有 required_fields/expected_record"
+    },
+    "speaker_gt": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true,
+      "description": "**legacy**：感知线 2026-11-26 起把真值放进 annotation（schema_version 2），不再用这个键。留着只为读归档批次"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "只供追溯，无运行期读者：origin / dataset / clip_name / source_case_id / source_run"
+    },
+    "sequence": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true,
+      "description": "多片段 session 的播放序列（sequential_gated）：clips[] 按 order 播放，每段带 gate 条件。PA（signal→refusal）与 IR（I→N→T→A*/W）用"
+    }
+  }
+}

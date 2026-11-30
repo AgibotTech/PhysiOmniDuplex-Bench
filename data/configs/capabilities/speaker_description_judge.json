@@ -1,0 +1,9 @@
+{
+  "provider": "gpt_oss",
+  "preferred_models": [
+    "openai/gpt-oss-120b"
+  ],
+  "timeout": 600,
+  "reasoning_effort": "medium",
+  "$comment": "说话人描述判分的裁判模型：gpt-oss-120b，与场景回复裁判同一个模型与同一套固定推理参数（GptOssClient.FIXED_PARAMS，temperature=0）。用纯文本模型而不是 omni：输入全是文本（一句金标描述 + 模型给过的几条描述），再让它看一遍画面等于把一次判定变成两次计费，而且裁判看画面会按自己的观感打分、与原标注脱钩。**候选列表只列一个模型**：同一批描述分出现两个裁判（judged_by 不同）就不可比；换裁判要开新 run。"
+}

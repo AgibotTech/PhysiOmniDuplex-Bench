@@ -1,0 +1,9 @@
+{
+  "provider": "gpt_oss",
+  "preferred_models": [
+    "openai/gpt-oss-120b"
+  ],
+  "timeout": 600,
+  "reasoning_effort": "medium",
+  "$comment": "场景回复打分的裁判模型：gpt-oss-120b。provider=gpt_oss 让 BaseTask 走 agibot/providers/gpt_oss 的客户端（直连、不走环境代理、600 s 超时），固定推理参数 temperature=0 / top_p=1 / max_tokens=4096 / seed=42 写在 GptOssClient.FIXED_PARAMS，并按 json_schema 约束输出。reasoning_effort 可按能力配置（low / medium / high，默认 medium），改它等于换尺子：换值要记进当批清单，分数不与其它档位并列读。**候选列表只列一个模型**：混两家会让同一批产物里出现两个裁判（judged_by 不同），分数不可比；换裁判要开新 run。"
+}

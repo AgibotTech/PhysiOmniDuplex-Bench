@@ -1,0 +1,7 @@
+{
+  "$comment": "perception_bench 的跑批默认值。beat_ms / chunk_ms / fps 也各有 CLI 参数，这里是「不给参数时」的值；CLI 传了就以 CLI 为准。fps 必须与框真值那次一致——真值框对的是同一批帧。",
+  "beat_ms": 3000,
+  "chunk_ms": 20,
+  "fps": 2.0,
+  "sample_frames": 3
+}

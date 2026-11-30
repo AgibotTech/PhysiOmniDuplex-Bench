@@ -1,0 +1,129 @@
+{
+  "schema_version": "1",
+  "name": "duplex_video",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "execute",
+  "domain": "simulation",
+  "title": "把双工评测的两条音轨渲染成 mp4（波形 + 事件色块）",
+  "summary": "一条用户轨渲染成波形视频（标注窗口画成色块），给了模型轨就出上下叠的双轨视频并混一条音轨。零模型调用、纯 ffmpeg，是「纯音频评测数据 → 视频」的口子：将来接真实视频素材时，判据不用改，只是把音频换成画面。本能力只做可视化，不生成画面；与 `full_duplex_bench` 的区别是本能力不跑模型、不判指标。",
+  "entrypoint": "agibot.capabilities.simulation.duplex_video.render:DuplexVideoTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "text": {
+      "media": "text",
+      "description": "产物名（不带后缀；由 case_from_args 取用户轨文件名），不用作内容输入",
+      "required": true
+    },
+    "user_audio": {
+      "media": "path",
+      "description": "用户轨 wav（FDB 样本的 input.wav）",
+      "required": true
+    },
+    "model_audio": {
+      "media": "path",
+      "description": "模型轨 wav；给了就出双轨视频并混音",
+      "required": false
+    },
+    "markers": {
+      "media": "json",
+      "description": "事件窗口 [[start, end], ...]（停顿/打断点），画在用户轨顶部",
+      "required": false
+    }
+  },
+  "params": {},
+  "outputs": {
+    "video": {
+      "media": "path",
+      "description": "mp4（单轨=用户波形；双轨=上下叠 + 混合音轨）"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "video",
+      "suffix": ".mp4"
+    },
+    "naming": "custom"
+  },
+  "effects": {
+    "read_only": true,
+    "network": [],
+    "external_process": true,
+    "requires": [
+      "binary:ffmpeg"
+    ]
+  },
+  "cost": {
+    "class": "cheap",
+    "model_calls": "none",
+    "billable": false
+  },
+  "runtime": {
+    "uses_model": false,
+    "auto_wires_client": false,
+    "resumable": true,
+    "timeout_s": null
+  },
+  "evidence": {
+    "verified_by": [],
+    "verifies": []
+  },
+  "discovery": {
+    "cli_name": "duplex_video",
+    "tags": [
+      "simulation",
+      "visual",
+      "duplex"
+    ],
+    "examples": [
+      "python3 bench_cli.py duplex_video --user-audio output/x/001_cases/candor_pause_handling/135/input.wav --model-audio output/x/001_cases/candor_pause_handling/135/output.wav",
+      "python3 bench_cli.py duplex_video --help"
+    ],
+    "cli": {
+      "run_args": true,
+      "extra_args": [
+        {
+          "flags": [
+            "--user-audio"
+          ],
+          "dest": "user_audio",
+          "type": null,
+          "required": true,
+          "help": "用户轨 wav"
+        },
+        {
+          "flags": [
+            "--model-audio"
+          ],
+          "dest": "model_audio",
+          "type": null,
+          "required": false,
+          "help": "模型轨 wav（给了就出双轨视频并混音）"
+        },
+        {
+          "flags": [
+            "--markers-json"
+          ],
+          "dest": "markers_json",
+          "type": null,
+          "required": false,
+          "help": "事件窗口 JSON，形如 [[start, end], ...]，画在用户轨上"
+        }
+      ],
+      "help": "把双工评测的两条音轨渲染成 mp4（波形 + 事件色块），零模型调用",
+      "order": 55
+    }
+  },
+  "refs": {
+    "config": "configs/capabilities/duplex_video.json",
+    "prompts": [],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-11",
+    "notes": "ffmpeg 的 drawtext 滤镜在本机缺失（只装了 motn/ass 之外的子集），所以标记只用 drawbox 色块，不画文字——缺滤镜时 ffmpeg 会直接失败，不能让产物的可用性依赖字体。"
+  }
+}

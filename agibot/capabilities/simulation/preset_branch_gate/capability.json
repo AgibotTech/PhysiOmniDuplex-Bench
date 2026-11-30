@@ -1,0 +1,81 @@
+{
+  "schema_version": "1",
+  "name": "preset_branch_gate",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "execute",
+  "domain": "simulation",
+  "title": "预设指令服务的分支决策（该放哪一段）",
+  "summary": "多片段 gated session 的「下一步放哪一段」判定。输入是委托原文、必问字段、已答字段、被测系统**至今说过的话**、已播段 id 与还能投放的片段清单，输出一个合法的 `clip_id`（或「都不放」）与一句依据。它**只决定放哪一段，不评价回复好坏**——后者由 scene_response_judge 做；让它顺手打分等于把评分混进题面。`preset_service` 默认用本能力判分支（`--gate model`）；规则版（`sequence.next_clip`）是零成本、可复现的对照（`--gate rule`）。模型能认出「您贵姓」= 问姓名这类同义问法，代价是每段一次调用且路径不可复现。非法输出（id 不在候选里、已播过、重复）一律不采信；模型口径整场重试，重试用尽按场记失败。**与 scene_response_judge 的区别**：那条判「它说得对不对」，这条只判「下一步该让它听到什么」。",
+  "entrypoint": "agibot.capabilities.simulation.preset_branch_gate.gate:PresetBranchGateTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "case": {
+      "media": "json",
+      "required": true,
+      "description": "决策材料（JSON 字符串或对象）：case_id / instruction / required_fields / waiting_area / spoken_text / played / candidates / last_segment"
+    }
+  },
+  "params": {},
+  "outputs": {
+    "decision": {
+      "media": "json",
+      "description": "clip_id（候选里的一段，或 null = 都不放）、reason（模型的依据）、fallback（非空 = 没采信，为原因）、gate_version、candidate_ids、played、raw"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "decision",
+      "suffix": ".json",
+      "suffix_declared_in_code": true
+    }
+  },
+  "effects": {
+    "read_only": true,
+    "network": ["gpt_oss"],
+    "writes": [],
+    "requires": ["service:gpt_oss"]
+  },
+  "cost": {
+    "class": "standard",
+    "model_calls": "one",
+    "billable": true
+  },
+  "runtime": {
+    "uses_model": true,
+    "auto_wires_client": true,
+    "resumable": false,
+    "timeout_s": 120
+  },
+  "evidence": {
+    "verified_by": [],
+    "verifies": []
+  },
+  "discovery": {
+    "cli_name": null,
+    "tags": [
+      "simulation",
+      "preset",
+      "gate"
+    ],
+    "examples": [],
+    "cli": {
+      "run_args": true,
+      "extra_args": []
+    }
+  },
+  "refs": {
+    "config": "configs/capabilities/preset_branch_gate.json",
+    "prompts": [
+      "preset_branch_gate"
+    ],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-24",
+    "notes": "只给 `workflow.scene_response_bench` 的 `--gate model` 用；`preset_service` 默认就是 model，`--gate rule` 走 `sequence.next_clip`。规则版可复现、零成本、`plan.json` 里带命中原词；模型版的价值在同义问法识别，代价是路径不可复现且每段一次调用。模型 id 与 `gate_version` 都进会话指纹——换模型等于换题面。"
+  }
+}

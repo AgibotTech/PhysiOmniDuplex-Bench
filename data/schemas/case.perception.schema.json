@@ -1,0 +1,159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agibot/eval/schemas/case.perception.schema.json",
+  "$comment": "多模感知线专用（schema_version 2）。与 case.schema.json 的结构性差别：真值只有一层，进 annotation（speakers + turns），没有 speaker_gt、没有 case 级 task。与 case.fdb.schema.json 同形但语义不同：fdb 的窗口是事件（含该不该回应），感知的 turn 是「谁在第几秒说了什么」。目录一致性（case_id==文件名、eval_line==首段目录、父目录==case_id 前缀、subset==前缀、speaker 必须登记在 speakers 里）在 agibot/checks/cases.py 里实现。",
+  "title": "case.perception",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "version",
+    "case_id",
+    "eval_line",
+    "subtask",
+    "subset",
+    "media",
+    "annotation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["2"]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "这批感知数据的版本号。真值改写必须升版本"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "必须等于文件名 stem 与源包 meta.case_id；前缀（dq/st/raw/denoised）决定父目录"
+    },
+    "eval_line": {
+      "type": "string",
+      "enum": ["multimodal_perception"]
+    },
+    "subtask": {
+      "type": "string",
+      "enum": ["dq", "st", "ch", "et", "tr", "raw", "denoised"],
+      "description": "取 case_id 的前缀，也是父目录名。**不是指标口径**；raw/denoised 是同一段素材的原声/降噪两个变体"
+    },
+    "subset": {
+      "type": "string",
+      "enum": ["dq", "st", "ch", "et", "tr", "raw", "denoised"],
+      "description": "报告分组单位，同时是 fdb_case_pack 的输出目录名；必须等于 case_id 前缀"
+    },
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "video": {"type": "string"},
+        "audio": {"type": "string"},
+        "language": {"type": "string"},
+        "clip": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start_s": {"type": "number", "minimum": 0},
+            "end_s": {"type": "number", "minimum": 0}
+          }
+        }
+      }
+    },
+    "annotation": {
+      "type": "object",
+      "required": ["speakers", "turns"],
+      "additionalProperties": false,
+      "properties": {
+        "truth_status": {
+          "type": ["string", "null"],
+          "description": "源包 meta.truth_status，原样：derived_pending_review 表示人工复核未完成"
+        },
+        "review": {
+          "type": "array",
+          "description": "源包 meta.review，原样（复核意见，只供追溯）"
+        },
+        "scene": {"type": ["string", "null"]},
+        "category": {"type": ["string", "null"]},
+        "task_family": {"type": ["string", "null"]},
+        "speakers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "SPK1 / SPK2…，按首次出场顺序编，与源里的整数 speaker_id 解耦"
+              },
+              "description": {
+                "type": ["string", "null"],
+                "description": "人物描述：描述判分的金标。源里为空写 null，不编造"
+              },
+              "source_speaker_id": {
+                "type": ["integer", "null"],
+                "description": "源包 roles[].speaker_id，原样保留（可能是 -1）"
+              }
+            }
+          }
+        },
+        "turns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["start", "end", "speaker", "text", "kind"],
+            "additionalProperties": false,
+            "properties": {
+              "start": {"type": "number", "minimum": 0},
+              "end": {"type": "number", "minimum": 0},
+              "speaker": {
+                "type": "string",
+                "description": "必须是 annotation.speakers 里某个 id"
+              },
+              "text": {"type": "string"},
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user_request",
+                  "user_interruption",
+                  "user_backchannel",
+                  "talking_to_other",
+                  "background_speech",
+                  "non_instruction_vocal"
+                ]
+              },
+              "facing": {"type": ["string", "null"]},
+              "evidence": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "pauses": {
+          "type": "array",
+          "description": "供应商 annotation_new.json 的 annotation.pauses，原样保留（句内停顿，带能量/间隔数值，键名照供应商）。感知指标不读它，只是不丢真值。turn_index 是 turns 的下标（源 turns 本来就按时间排序），speaker_id 是源包说话人编号（对应 speakers[].source_speaker_id）。空数组 = 供应商明确报告没有停顿",
+          "items": {
+            "type": "object",
+            "required": ["start", "end"],
+            "additionalProperties": true,
+            "properties": {
+              "start": {"type": "number", "minimum": 0},
+              "end": {"type": "number", "minimum": 0},
+              "duration": {"type": "number", "minimum": 0},
+              "speaker_id": {"type": ["integer", "null"]},
+              "turn_index": {"type": "integer", "minimum": 0},
+              "before": {"type": "string"},
+              "after": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

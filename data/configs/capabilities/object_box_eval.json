@@ -1,0 +1,4 @@
+{
+  "$comment": "object_box_eval 全确定性：IoU / 中心命中 / 三档命中都由 turns.jsonl + 000_gt 真值算出，零模型调用。IoU 复用 core/media/geometry.py。",
+  "model_params": {}
+}

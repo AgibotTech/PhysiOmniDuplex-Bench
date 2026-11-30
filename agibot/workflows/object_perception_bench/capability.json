@@ -1,0 +1,317 @@
+{
+  "schema_version": "1",
+  "name": "workflow.object_perception_bench",
+  "version": "1.0.0",
+  "kind": "workflow",
+  "role": "execute",
+  "domain": "workflow",
+  "title": "物品感知评测：听完问句，用工具报出物品的 0～1000 归一化框",
+  "summary": "把一段第一视角视频（无音轨，补严格静音）与**尾部 cue**（问句的 TTS 语音，如「帮我找一下雨伞」）作为音视频推给被测模型：不逐拍邀请（`window=autonomous`，轮次由服务端 VAD 判定），模型听完问句后调用一次 `report_object_bbox` 报出目标在**最后看到的那一帧**里的 0～1000 归一化框 `[x1,y1,x2,y2]`；再与人工标注框算 IoU。真值框标在视频解码末帧上，所以帧列表 = 按 fps 抽样的帧 + **解码末帧**（视频放完那一刻到期、先于 cue 的第一块音频推出，是推给模型的最后一张画面），让「模型最后看到的图」与「真值所在的图」像素一致。**没答与答错分开**：没调工具 / cue 之后没回报 / 回报不合规都不是 IoU=0，单列状态；cue 之前的抢答单列、不计分；命中率给「全部 case」与「已作答」两个分母，IoU 阈值 0.3/0.5/0.75 是曲线上的三个点而不是及格线（数据集未设评分阈值），并按目标大小分层读。五家（omni / 豆包 / MOSS / gpt_realtime / gemini_live）共用同一个工具与同一份会话指令。与 perception_bench 的区别是那个判说话人归属与转写、真值是时间轴上的人；这个判视觉定位、真值是一个框。",
+  "entrypoint": "agibot.workflows.object_perception_bench.__init__:run_workflow",
+  "invocation": {
+    "mode": "program",
+    "legacy_handler": "agibot.workflows.object_perception_bench.cli:run_object_perception_bench"
+  },
+  "inputs": {
+    "case_spec": {
+      "media": "dir",
+      "required": true,
+      "description": "标准化 case 集目录（如 `data/cases/object_perception`，100 条，`<片段号>-q<序号>`）。每条含 `media.video`（无音轨的 5 秒视频）、`media.cue`（问句 TTS 语音）与真值框 `annotation.bbox_xyxy`"
+    }
+  },
+  "params": {
+    "sut": {
+      "type": "string",
+      "default": "dashscope_omni",
+      "enum": [
+        "dashscope_omni",
+        "doubao_duplex",
+        "moss_live",
+        "gpt_realtime",
+        "gemini_live",
+        "both",
+        "all",
+        "none"
+      ],
+      "description": "被测系统；五家都走同一口径（autonomous + 一个工具 `report_object_bbox` + 尾部 cue）。none = 只出真值不做模型调用；both = omni + 豆包；all = 五家串行（MOSS 并发上限 = 1）。"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "被测模型 id；不给则按 sut 取默认；gpt_realtime 下该参数表示 Azure deployment name"
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "覆盖内置的会话指令（人设 + 任务 + 坐标约定 + 工具契约）。不给就用 `data/prompts/capabilities/object_perception_bench/object_perception_task.txt`，按 case 的帧尺寸渲染。**五家必须用同一份**——产物里记 sha256。"
+    },
+    "chunk_ms": {
+      "type": "integer",
+      "default": 20,
+      "description": "音频投喂分块（毫秒）。20 是豆包网关写明的分片节奏，也是与另三条线对齐的那一项"
+    },
+    "fps": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null,
+      "description": "抽样帧率。不给就按该家默认（`gemini_live` 1.0，其余 2.0）；`--sut all` 时逐家解析，实际值记在 `run_summary.fps_by_sut`。**无论 fps 取何值，解码末帧都会被追加为最后一张图**——换 fps 只改变末帧之前的画面密度"
+    },
+    "limit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑前 N 场"
+    },
+    "re_evaluate": {
+      "type": "boolean",
+      "default": false,
+      "description": "重算已有指标（判据改了之后用）。**一步模型都不调**：`run_sut` 只核对产物、缺的被列出而不补跑，`evaluate` 只读盘上已有的 `turns.jsonl`。"
+    },
+    "case_ids": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑指定的 case（可重复的 `--case-id`）。小样要按场景挑、或补跑个别失败场次时用它；「只跑前 N 条」用 limit。"
+    }
+  },
+  "outputs": {
+    "report": {
+      "media": "json",
+      "description": "`<run_dir>/_run/{report.md, report.json, run_summary.json}`：回报率 / 合规率 / IoU 均值与中位 / 三档命中（全部 case 与已作答两个分母）/ 中心命中 / 按目标大小分层 + 口径段"
+    }
+  },
+  "effects": {
+    "read_only": false,
+    "network": [
+      "dashscope",
+      "doubao",
+      "moss",
+      "azure_openai",
+      "google_gemini"
+    ],
+    "writes": [],
+    "external_process": true,
+    "requires": [
+      "credential:dashscope",
+      "credential:doubao",
+      "credential:moss",
+      "binary:ffmpeg",
+      "binary:ffprobe",
+      "credential:gpt_realtime",
+      "credential:gemini"
+    ]
+  },
+  "cost": {
+    "class": "expensive",
+    "model_calls": "many",
+    "billable": true
+  },
+  "runtime": {
+    "uses_model": true,
+    "auto_wires_client": false,
+    "resumable": true,
+    "concurrency": "per_run",
+    "injected": [
+      "run_dir",
+      "ctx"
+    ]
+  },
+  "compose": {
+    "uses": [
+      "fdb_case_pack",
+      "object_box_eval"
+    ],
+    "shared": [
+      "agibot.workflows._shared.realtime_session.stream",
+      "agibot.workflows._shared.realtime_session.session_factory",
+      "agibot.workflows._shared.resume",
+      "agibot.workflows._shared.batch_report",
+      "agibot.workflows._shared.paper_headline"
+    ]
+  },
+  "evidence": {},
+  "discovery": {
+    "cli_name": "object_perception_bench",
+    "tags": [
+      "workflow",
+      "benchmark",
+      "perception",
+      "grounding",
+      "bbox"
+    ],
+    "examples": [
+      "python3 bench_cli.py object --sut none --limit 2",
+      "python3 bench_cli.py object --sut dashscope_omni --case-id 001-q1 --name object_smoke",
+      "python3 bench_cli.py object --help"
+    ],
+    "cli": {
+      "run_args": true,
+      "help": "物品感知评测：视频 + 尾部语音问句，模型调工具报目标的 0～1000 归一化框，算 IoU",
+      "order": 62,
+      "extra_args": [
+        {
+          "flags": [
+            "--case-spec"
+          ],
+          "dest": "case_spec",
+          "type": null,
+          "default": "data/cases/object_perception",
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "标准化 case 集目录；不给用 data/cases/object_perception"
+        },
+        {
+          "flags": [
+            "--sut"
+          ],
+          "dest": "sut_kind",
+          "type": null,
+          "default": "dashscope_omni",
+          "choices": [
+            "dashscope_omni",
+            "doubao_duplex",
+            "moss_live",
+            "gpt_realtime",
+            "gemini_live",
+            "both",
+            "all",
+            "none"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "被测系统；none 只出真值不做模型调用；both = omni + 豆包；all = 五家串行"
+        },
+        {
+          "flags": [
+            "--model"
+          ],
+          "dest": "model",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "被测模型 id（不给按 --sut 取默认）"
+        },
+        {
+          "flags": [
+            "--instructions"
+          ],
+          "dest": "instructions",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "覆盖内置会话指令；五家必须用同一份（产物里记 sha256）"
+        },
+        {
+          "flags": [
+            "--chunk-ms"
+          ],
+          "dest": "chunk_ms",
+          "type": "int",
+          "default": 20,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "音频投喂分块（毫秒）"
+        },
+        {
+          "flags": [
+            "--fps"
+          ],
+          "dest": "fps",
+          "type": "float",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "抽样帧率；不给按该家默认（gemini_live 1.0、其余 2.0）。解码末帧总是被追加为最后一张图"
+        },
+        {
+          "flags": [
+            "--limit"
+          ],
+          "dest": "limit",
+          "type": "int",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "只跑前 N 场"
+        },
+        {
+          "flags": [
+            "--re-evaluate"
+          ],
+          "dest": "re_evaluate",
+          "type": null,
+          "default": false,
+          "choices": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "metavar": null,
+          "help": "重算已有指标（只重算，不调模型；缺产物会被列出而不是补跑）"
+        },
+        {
+          "flags": [
+            "--case-id"
+          ],
+          "dest": "case_ids",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": "append",
+          "nargs": null,
+          "required": false,
+          "metavar": "ID",
+          "help": "只跑指定的 case（可重复）；--limit 只取排序前 N 条"
+        }
+      ]
+    }
+  },
+  "refs": {
+    "config": null,
+    "prompts": [
+      "object_perception_task"
+    ],
+    "shared": [
+      "taxonomies/object_perception_tools.json",
+      "cases/object_perception"
+    ]
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-27",
+    "notes": "数据 agibotworld-benchmark-100（100 条 / 57 段 5 秒无音轨视频），cue 是 query 的 TTS 语音（24 kHz → 解码成 16 kHz；回听校验 64 条逐字一致，其余是口语变体或 ASR 听错字）。五家均已有全量跑批。已知口径：①真值框标在解码末帧，帧错位会让 IoU 量到的不是定位，所以帧列表追加末帧；②工具 schema 只用五家都接受的关键字；③坐标契约是 0～1000 归一化，判据用 `object_box_eval.norm_to_pixels` 换算后再算 IoU，另记 `iou_if_pixels` 作违约检测；④改了提示词或坐标契约，已有 run 目录不能续跑。"
+  }
+}

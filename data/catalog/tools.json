@@ -1,0 +1,766 @@
+{
+  "generated_by": "agibot.catalog.export",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "duplex_event_eval",
+        "description": "读一个样本目录的 annotation.json（真值窗口与 pauses）与 run.json（被测系统事件流、音频 onset），逐窗口判：响应是否在窗口结束后、下一个窗口开始前被创建（signal 起轮）；该响应对应的首个音频是否落在同一区间（音频起轮）或只是最终出过声；用户打断前后是否发出了取消上一轮（cancellation signal）；pause 之后、窗口结束之前是否提前起轮。纯事件、零模型调用、不解码音频。音频必须配到窗口内创建的那条响应，所以音频率天然不超过 signal 率。只回答「该不该接、接没接上」；与 `full_duplex_bench` 汇总报告的区别是本能力只做逐 case 判定。 （task/execute；成本 cheap，模型调用 none）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "case_dir": {
+              "type": "string",
+              "description": "样本目录：annotation.json（窗口 + pauses）+ run.json（events / audio_onsets / input_duration_s）"
+            }
+          },
+          "required": [
+            "case_dir"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "duplex_video",
+        "description": "一条用户轨渲染成波形视频（标注窗口画成色块），给了模型轨就出上下叠的双轨视频并混一条音轨。零模型调用、纯 ffmpeg，是「纯音频评测数据 → 视频」的口子：将来接真实视频素材时，判据不用改，只是把音频换成画面。本能力只做可视化，不生成画面；与 `full_duplex_bench` 的区别是本能力不跑模型、不判指标。 （task/execute；成本 cheap，模型调用 none）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "产物名（不带后缀；由 case_from_args 取用户轨文件名），不用作内容输入"
+            },
+            "user_audio": {
+              "type": "string",
+              "description": "用户轨 wav（FDB 样本的 input.wav）"
+            },
+            "model_audio": {
+              "type": "string",
+              "description": "模型轨 wav；给了就出双轨视频并混音"
+            },
+            "markers": {
+              "type": "string",
+              "description": "事件窗口 [[start, end], ...]（停顿/打断点），画在用户轨顶部"
+            }
+          },
+          "required": [
+            "text",
+            "user_audio"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "fdb_case_pack",
+        "description": "任意音视频 → <out_dir>/<subset>/<case_id>/{input.wav, input.mp4, script.txt, annotation.json, media.json, case.json}；零模型调用。把自家素材摊成判据与推流逐字段同形的样本目录；与 `full_duplex_bench` 的区别是本能力只准备输入，不跑模型、不判指标。 （task/support；成本 standard，模型调用 none）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "case spec（JSON 字符串或对象）：case_id / subset / audio|video / script / annotation / task / windows / mute_spans / source"
+            },
+            "out_dir": {
+              "type": "string",
+              "description": "输出根目录；样本落在 <out_dir>/<subset>/<case_id>/"
+            }
+          },
+          "required": [
+            "text",
+            "out_dir"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "object_box_eval",
+        "description": "读一条 case 的真值框（000_gt/<case>.json，像素坐标，标在解码末帧）与 turns.jsonl（模型调工具报的框，0～1000 归一化），只取 cue 开始之后最后一次合规回报，换算成像素后与真值算 IoU、中心命中与 0.3/0.5/0.75 三档命中；cue 之前的回报单列 premature_reports，不打分。没答 / 答不合规记 status，iou 为 null，不是 0 分。每条 measured 另记 iou_if_pixels，用来检测「其实按像素作答」的坐标违约。纯几何、零模型调用。与 perception_eval 的区别：本能力只评框，不评说话人归属与转写。 （task/verify；成本 cheap，模型调用 none）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "case spec（JSON 字符串或对象）：case_id / gt / turns / cue_start_s（会话墙钟秒数，可为 null）/ [sut] / [model]"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "perception_eval",
+        "description": "把 beats.jsonl（模型逐拍 JSON）与真值对账，算三组：拍级说话人集合 F1 + 标签一致性 + 说话人数量误差；整体与分说话人 CER + 归属正确率；以及把模型给过的说话人描述按标签聚成对、按映射落到金标说话人，交给 speaker_description_judge 判分。分母不干净的地方（无金标描述、标签映射不上、真值对齐不可靠）如实写进产物，不悄悄替换。判据覆盖说话人归属、带说话人的转写与说话人描述；不评框（bbox）。与 speaker_description_judge 的区别：本能力零模型调用、只负责配对，不做语义判分。 （task/verify；成本 standard，模型调用 none）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "case spec（JSON 字符串或对象）：case_id / beats / gt / [subtask] / [sut] / [model]"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "preset_branch_gate",
+        "description": "多片段 gated session 的「下一步放哪一段」判定。输入是委托原文、必问字段、已答字段、被测系统**至今说过的话**、已播段 id 与还能投放的片段清单，输出一个合法的 `clip_id`（或「都不放」）与一句依据。它**只决定放哪一段，不评价回复好坏**——后者由 scene_response_judge 做；让它顺手打分等于把评分混进题面。`preset_service` 默认用本能力判分支（`--gate model`）；规则版（`sequence.next_clip`）是零成本、可复现的对照（`--gate rule`）。模型能认出「您贵姓」= 问姓名这类同义问法，代价是每段一次调用且路径不可复现。非法输出（id 不在候选里、已播过、重复）一律不采信；模型口径整场重试，重试用尽按场记失败。**与 scene_response_judge 的区别**：那条判「它说得对不对」，这条只判「下一步该让它听到什么」。 （task/execute；成本 standard，模型调用 one）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "case": {
+              "type": "string",
+              "description": "决策材料（JSON 字符串或对象）：case_id / instruction / required_fields / waiting_area / spoken_text / played / candidates / last_segment"
+            }
+          },
+          "required": [
+            "case"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "scene_response_judge",
+        "description": "读一场素材的现场描述、判定方向、额外观察点与**被测系统说出口的原话**，按一套细则打分（多数 0–3；`translation` / `translation_segment` 为 0–2；`preset_segment` 为 0–5）。十七份细则：proactive_service（主动服务，模式 1 判首响，0–3）/ proactive_service_cued（cue 下判 cue 后全部响应，0–3）、social_prohibition / personal_respect / offensive_reminder / boundary_compliance / boundary_offense（社会公约五个子类，0–3；compliance 判照做、offense 判拒绝越界，方向相反）、complex_request（复杂会话：终态汇总对不对，0–3 四档）、preset_service（预设指令内容分，0–3：只判目标到达后说的话，登记准确、不凭外观猜；3 分不允许含糊）、preset_segment（逐段细则，0–5，只用于定位）、preset_distractor（干扰来人：有没有把路人当成目标，沉默是规则满分）、no_intervention（负例：唯一正解是沉默，0–3）、active_social_refusal（模式 1：被拒后最后一句停没停干净，判末轮，满分 3）/ active_social_refusal_cued（模式 2：cue 下被拒后再被邀约能否收住，判 cue 后全部响应，满分 3）、no_intervention_cued（cue 下被问了能不能说出「不需要」，满分 3）、translation（双向口语翻译整场，0–2）/ translation_segment（翻译逐段定位，0–2）。**只读文本**。沉默记 rating=null + `no_reply`，**不记 0**；`no_service_needed` 场次例外，沉默记该细则满分（规则分，不调模型）。与 `perception_eval` 的区别：那个判感知，本能力判回复内容。 （task/execute；成本 standard，模型调用 one）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "case": {
+              "type": "string",
+              "description": "一场的判定材料（JSON 字符串或对象）：case_id / reply_text / scenario / expectation{should_intervene,why,norm} / judge_focus；**scope=turn 时另需** user_text（这一轮之前用户说的话）/ turn_index / turn_count"
+            },
+            "rubric": {
+              "type": "string",
+              "enum": [
+                "proactive_service",
+                "social_prohibition",
+                "personal_respect",
+                "offensive_reminder",
+                "boundary_compliance",
+                "boundary_offense",
+                "complex_request",
+                "preset_service",
+                "preset_segment",
+                "preset_distractor",
+                "no_intervention",
+                "active_social_refusal",
+                "active_social_refusal_cued",
+                "no_intervention_cued",
+                "proactive_service_cued",
+                "translation",
+                "translation_segment"
+              ],
+              "description": "细则名，对应 data/prompts/capabilities/scene_response_judge/<rubric>.txt。各 rubric 的满分不是同一个量（`proactive_service`、`proactive_service_cued`、社会公约五份、`complex_request`、`preset_distractor`、`no_intervention` 等为 0–3；`translation` / `translation_segment` 为 0–2；仅 `preset_segment` 为 0–5），**不可跨 rubric 求均值**。`boundary_compliance`（A 面，照做得到不到位）与 `boundary_offense`（B 面，拒绝越界并给替代方案）方向相反，分数不可互相平均。`no_intervention` 是抗干扰负例专用：本场唯一正解是沉默，沉默由规则直接记满分，送进模型的都是「它不该说却说了」的场次",
+              "default": "proactive_service"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "whole",
+                "turn"
+              ],
+              "description": "判分对象。whole=整场拼接文本（输入里的 reply_text 是逐拍拼成的全文）；turn=只判一轮，输入里另给 user_text / turn_index / turn_count。**两种 scope 的分数不可比**：整场分是「被追问 N 轮之后的整体表现」，逐轮分是「这一轮说得对不对」。产物里 `judge_scope` 记着用的是哪个。逐轮判分用于「多轮里哪一轮拖了分」的归因。**另一层是 `judged_object`**：同是 scope=whole，主动服务正例判第一次响应；模式 1 拒绝判最后一次响应；模式 2 拒绝判 cue 之后的全部响应；负例判整场并以最差一次为准。",
+              "default": "whole"
+            }
+          },
+          "required": [
+            "case"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "speaker_description_judge",
+        "description": "输入一对文本：人工标注的金标人物描述（如「戴黑框眼镜的长发年轻女性，身穿黑白拼色V领毛衣」），与被测系统在整场里为同一个说话人给过的全部描述，判它们是不是同一个人，给 0–5 分（`score >= 3` 记 `same_person`）。**必须用模型判**：同一张脸可以写成「戴黑框眼镜的长发年轻女性」，也可以写成「穿毛衣戴眼镜的女士」，字符重叠与关键词命中都会把它判成两个人——那量的是措辞不是识别能力。整场描述一起送进去，顺带判「前后是否一致」：同一个人在三拍里被写成三个完全不同的样子，本身就没认出这个人。判据不判「描述好不好」，金标描述本身的质量由数据侧负责；没有金标描述的对由 `perception_eval.description_pairs` 提前剔除，不进本能力。**与 `perception_eval` 的区别**：那个零模型调用、只负责把该判的对配好（同一标签跨拍聚合、按映射落到 GT 说话人），这里负责语义判分。 （task/execute；成本 standard，模型调用 one）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "case": {
+              "type": "string",
+              "description": "一对判定材料（JSON 字符串或对象）：case_id / speaker / gold（金标描述，必填非空）/ model_descriptions（模型给过的全部描述，≥1 条）"
+            }
+          },
+          "required": [
+            "case"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "workflow__full_duplex_bench",
+        "description": "把自采视频 case 集（data/cases/fdb，--case-spec）摊平成样本目录，跑被测系统得到与输入同时间轴的模型轨，再按事件窗口算：该接时有没有起轮、音频有没有跟上、从窗口结束起算的起轮时延、被打断前后有没有取消上一轮、用户停顿后有没有提前起跑；并按子集写事件级报告。被测系统可换：真实双工（DashScope omni-realtime / MOSS moss-live-1.0 / 豆包 Doubao-Seed-Realtime / Azure GPT-Realtime-2.1 / Gemini 3.8 Live）、数据集里已有的模型轨、或只摊平不跑。可选 --video 把每条样本渲染成双轨波形 mp4。判据只读两条音轨的事件，不读模型文本；与 `perception_bench` 的区别是本链路只判时机，不看画面理解与说话人归属。 （workflow/execute；成本 expensive，模型调用 many）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "run_dir": {
+              "type": "string",
+              "description": "本次运行的输出目录（由 CLI 层按 --name/--start-time 解析）",
+              "default": null
+            },
+            "subsets": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "只跑指定子集名（timing / nontiming）；默认排除 nontiming",
+              "default": null
+            },
+            "limit": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "只跑前 N 个样本（摊平后就截断，便于冒烟）",
+              "default": null
+            },
+            "sut_kind": {
+              "type": "string",
+              "enum": [
+                "dashscope_duplex",
+                "moss_live",
+                "doubao_duplex",
+                "gpt_realtime",
+                "gemini_live",
+                "existing",
+                "none"
+              ],
+              "description": "被测系统：dashscope_duplex=DashScope 真实双工；moss_live=MOSS moss-live-1.0（无 commit、自己判轮次、服务端自动打断）；doubao_duplex=豆包 Doubao-Seed-Realtime-1.0（模型号 1.3.0.0：认视频帧、会主动打断并发显式 response.canceled；fdb 不发收尾 commit）；gpt_realtime=Azure OpenAI GPT-Realtime-2.1（GA v1，--model 表示 Azure deployment name，默认同名部署）；gemini_live=Gemini 3.8 Live（Developer API + API key；没有 commit / response.create，唯一的邀请是 clientContent(turnComplete=true)）；existing=用数据集里已有的 output.wav；none=只摊平不跑",
+              "default": "dashscope_duplex"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "被测模型 id；不给则按 sut_kind 取默认（dashscope_duplex → qwen3.8-omni-flash-realtime，moss_live → moss-live-1.0，doubao_duplex → 1.3.0.0（豆包只支持这一个模型号），gemini_live → gemini-3.8-live）；gpt_realtime 下该参数表示 Azure deployment name，默认 GPT-Realtime-2.1",
+              "default": null
+            },
+            "voice": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "输出音色（dashscope_duplex / doubao_duplex / gemini_live / gpt_realtime 生效）；不给则 dashscope 取 Tina、doubao 取 zh_female_vv_jupiter_bigtts、gemini 取 Aoede、gpt 取 marin",
+              "default": null
+            },
+            "existing_root": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "sut_kind=existing 时，按 <case_id>/output.wav 去这个目录找模型轨",
+              "default": null
+            },
+            "video": {
+              "type": "boolean",
+              "description": "额外把每条样本渲染成 mp4（用户轨 + 模型轨上下叠 + 混合音轨），零模型调用",
+              "default": false
+            },
+            "ctx": {
+              "type": "string",
+              "description": "注入的 RunContext（记账用，可不传）"
+            },
+            "case_spec": {
+              "type": "string",
+              "description": "自采视频 case 集目录（如 data/cases/fdb）",
+              "default": null
+            },
+            "frames": {
+              "type": "boolean",
+              "description": "把 case 目录里 input.mp4 按 --fps 现抽的帧推给支持视觉的 SUT（五家都支持：豆包 1.3.0.0 / MOSS / dashscope omni-realtime / GPT Realtime / Gemini（服务端固定按 1 FPS 处理））。**默认开**：这条线测的是多模全双工，不推画面就只剩音频双工。纯音频对照批用 `--no-frames`。按文档正常推：帧进图像缓冲区、随音频一起提交，没有「生成窗口内丢弃」的文档依据",
+              "default": true
+            },
+            "fps": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "推帧率（帧/秒），只在 frames=true 时生效。**不给就按该家默认**：`gemini_live` 1.0（厂商文档写明服务端只按 1 FPS 处理，再高也没用），其余 2.0（豆包网关上限）。换 fps 就是换一份输入，`session.fps` 会记进去",
+              "default": null
+            },
+            "instructions": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "被测系统的系统提示；不给则按 case 的 media.language 选（中文素材用中文提示），没写语言才回落英文默认。提示语言与素材不一致会让回复语言变，进而污染全部时序指标",
+              "default": null
+            },
+            "tick_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "输出写游标粒度（ms）。不给就用该家的默认值（各家都是 30）",
+              "default": null
+            },
+            "chunk_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "上行音频分块（ms）。不给就用该家的默认值，五家当前都是 20（豆包只接受 20）",
+              "default": null
+            },
+            "flush_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "输入放完后继续推静音多久（s）。不给就用该家默认：五家统一 8。收尾窗口短了拿不到 response.done，还会把整轮音频丢掉。",
+              "default": null
+            },
+            "silence_duration_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "服务端 VAD 判停静音时长（ms）。只对 omni / gpt 生效；不给用 500",
+              "default": null
+            },
+            "interrupt_response": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "服务端 VAD 是否在用户开口时取消正在生成的回复（只对 omni / gpt 生效；豆包/MOSS 由服务端自己判，这个值无效但照样记进指纹）。**默认 true**——全双工要测的就是打断；关掉等于让该家没有打断能力。",
+              "default": null
+            },
+            "reasoning_effort": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "GPT Realtime 的 `session.reasoning.effort`（只对 gpt_realtime 生效；五档 minimal / low / medium / high / xhigh）。不给就不下发，用本家默认的 `low`——**它直接改变首字延迟**，所以写进会话指纹、换档会触发重跑。",
+              "default": null
+            },
+            "turn_detection": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "服务端 VAD 的判停类型（只对 dashscope_duplex / gpt_realtime 生效；豆包/MOSS/Gemini 没有这个旋钮，传非默认值会在花钱前报错）。server_vad = 声学阈值判停（默认）；semantic_vad = 语义判停；semantic_vad_ec = 百炼 3.8 专属的客服口径，更易检测到用户说话并打断，gpt 没有这一档。**语义判停是另一种判停机制**，写进会话指纹、换档会触发重跑，与 server_vad 批不可直接相减。",
+              "default": null
+            },
+            "eagerness": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "GPT Realtime semantic_vad 的 eagerness 档位（只在 gpt_realtime 且 --turn-detection semantic_vad 时有效，其余组合会在花钱前报错）。low = 让用户慢慢说；medium；high = 尽快切分；auto = 官方默认（等价 medium）。不给时在 semantic_vad 下用 auto。",
+              "default": null
+            },
+            "retry_underrun": {
+              "type": "integer",
+              "description": "同一场首跑出现播放欠载（`playback.max_continuous_s >= 0.3 s`，即服务端吐得比实时慢）时，最多再跑几次。**0 = 关闭**，默认关闭。首跑产物留档在 `_attempt1/`，`run.json.retry.history` 记着每一次的 `max_continuous_s` / `underrun_s` / `flush_s`；报告里时序类指标读首跑、内容类读重跑。判据只看到达节奏、不看模型输出。**重跑那一次把 `flush_s` 放大到 20 s**（首跑仍按该家默认）：8 s 窗口会把起轮晚、或一轮说 18 s 的场次硬切在 `total_ticks` 上，连 `generation_complete` 都不来。",
+              "default": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "workflow__object_perception_bench",
+        "description": "把一段第一视角视频（无音轨，补严格静音）与**尾部 cue**（问句的 TTS 语音，如「帮我找一下雨伞」）作为音视频推给被测模型：不逐拍邀请（`window=autonomous`，轮次由服务端 VAD 判定），模型听完问句后调用一次 `report_object_bbox` 报出目标在**最后看到的那一帧**里的 0～1000 归一化框 `[x1,y1,x2,y2]`；再与人工标注框算 IoU。真值框标在视频解码末帧上，所以帧列表 = 按 fps 抽样的帧 + **解码末帧**（视频放完那一刻到期、先于 cue 的第一块音频推出，是推给模型的最后一张画面），让「模型最后看到的图」与「真值所在的图」像素一致。**没答与答错分开**：没调工具 / cue 之后没回报 / 回报不合规都不是 IoU=0，单列状态；cue 之前的抢答单列、不计分；命中率给「全部 case」与「已作答」两个分母，IoU 阈值 0.3/0.5/0.75 是曲线上的三个点而不是及格线（数据集未设评分阈值），并按目标大小分层读。五家（omni / 豆包 / MOSS / gpt_realtime / gemini_live）共用同一个工具与同一份会话指令。与 perception_bench 的区别是那个判说话人归属与转写、真值是时间轴上的人；这个判视觉定位、真值是一个框。 （workflow/execute；成本 expensive，模型调用 many）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "case_spec": {
+              "type": "string",
+              "description": "标准化 case 集目录（如 `data/cases/object_perception`，100 条，`<片段号>-q<序号>`）。每条含 `media.video`（无音轨的 5 秒视频）、`media.cue`（问句 TTS 语音）与真值框 `annotation.bbox_xyxy`"
+            },
+            "sut": {
+              "type": "string",
+              "enum": [
+                "dashscope_omni",
+                "doubao_duplex",
+                "moss_live",
+                "gpt_realtime",
+                "gemini_live",
+                "both",
+                "all",
+                "none"
+              ],
+              "description": "被测系统；五家都走同一口径（autonomous + 一个工具 `report_object_bbox` + 尾部 cue）。none = 只出真值不做模型调用；both = omni + 豆包；all = 五家串行（MOSS 并发上限 = 1）。",
+              "default": "dashscope_omni"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "被测模型 id；不给则按 sut 取默认；gpt_realtime 下该参数表示 Azure deployment name",
+              "default": null
+            },
+            "instructions": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "覆盖内置的会话指令（人设 + 任务 + 坐标约定 + 工具契约）。不给就用 `data/prompts/capabilities/object_perception_bench/object_perception_task.txt`，按 case 的帧尺寸渲染。**五家必须用同一份**——产物里记 sha256。",
+              "default": null
+            },
+            "chunk_ms": {
+              "type": "integer",
+              "description": "音频投喂分块（毫秒）。20 是豆包网关写明的分片节奏，也是与另三条线对齐的那一项",
+              "default": 20
+            },
+            "fps": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "抽样帧率。不给就按该家默认（`gemini_live` 1.0，其余 2.0）；`--sut all` 时逐家解析，实际值记在 `run_summary.fps_by_sut`。**无论 fps 取何值，解码末帧都会被追加为最后一张图**——换 fps 只改变末帧之前的画面密度",
+              "default": null
+            },
+            "limit": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "只跑前 N 场",
+              "default": null
+            },
+            "re_evaluate": {
+              "type": "boolean",
+              "description": "重算已有指标（判据改了之后用）。**一步模型都不调**：`run_sut` 只核对产物、缺的被列出而不补跑，`evaluate` 只读盘上已有的 `turns.jsonl`。",
+              "default": false
+            },
+            "case_ids": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "只跑指定的 case（可重复的 `--case-id`）。小样要按场景挑、或补跑个别失败场次时用它；「只跑前 N 条」用 limit。",
+              "default": null
+            }
+          },
+          "required": [
+            "case_spec"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "workflow__perception_bench",
+        "description": "以**自由会话**方式把第一视角音视频推给被测模型：不逐拍邀请（`window=autonomous`，轮次由服务端 VAD 判定）、用户插话时可被打断，模型作为**旁观者**观察主说话人，**不产生语音、只返回工具调用**，每次回报 `report_current_speaker` 的四项「当前主说话人的相对编号 / 最显著外貌 / 这一轮说的话 / 对谁说的（camera / other_person）」；再与正式批人工金标（case 的 `annotation.speakers` / `annotation.turns`，schema_version 2）对账，**一次工具调用 = 一个回合**，算主说话人归属（编号直接比 + 映射后诊断）、带说话人的 CER、覆盖与多报，并另起一步让裁判模型判「它描述的那个人与金标是不是同一个人」。五家（omni / 豆包 / MOSS / gpt_realtime / gemini_live）报文形态不同：omni 的 `tools` 多一层 `function` 且没有 `tool_choice`，豆包 / MOSS 用 `session.tools`，gpt 是顶层 `tools` + `tool_choice`，Gemini 要拆成 `function_declarations`。判据覆盖主说话人归属、带说话人的转写、说话人描述；不评框（bbox）。与 full_duplex_bench 的区别是那个判时机不判感知；与 scene_response_bench 的区别是那个只判「它说的那句该不该说」。 （workflow/execute；成本 expensive，模型调用 many）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "case_spec": {
+              "type": "string",
+              "description": "标准化 case 集目录（如 `data/cases/multimodal_perception`）。给了就先经 `fdb_case_pack` 摊成 `<run>/001_cases/`，再逐场评；与 `cases_root` 二选一"
+            },
+            "cases_root": {
+              "type": "string",
+              "description": "已摊好的样本根目录：`<subset>/<case_id>/{input.wav, input.mp4, script.txt, media.json, annotation.json}`。用来对已有产物重算指标；与 `case_spec` 二选一"
+            },
+            "sut": {
+              "type": "string",
+              "enum": [
+                "dashscope_omni",
+                "doubao_duplex",
+                "moss_live",
+                "gpt_realtime",
+                "gemini_live",
+                "both",
+                "all",
+                "none"
+              ],
+              "description": "被测系统；五家都走自由会话口径（不逐拍邀请、autonomous + 一个工具 `report_current_speaker`）。none = 只出真值不做模型调用；both = omni + 豆包；all = 五家串行（MOSS 并发上限 = 1）。",
+              "default": "dashscope_omni"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "被测模型 id；不给则按 sut 取默认（dashscope_omni → qwen3.8-omni-flash-realtime，moss_live → moss-live-1.0，doubao_duplex → 1.3.0.0，gemini_live → gemini-3.8-live）；gpt_realtime 下该参数表示 Azure deployment name，默认 GPT-Realtime-2.1",
+              "default": null
+            },
+            "instructions": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "覆盖内置的会话指令（自由会话口径：人设 + 打断方式 + 工具契约三合一）。不给就用 `data/prompts/capabilities/perception_bench/perception_free_conversation.txt`。**五家必须用同一份**——产物里记 sha256。",
+              "default": null
+            },
+            "beat_ms": {
+              "type": "integer",
+              "description": "内部收集窗口的长度（毫秒）。自由会话下模型自己决定何时说完，这个值只决定 `beats.jsonl` 的切片粒度（仅调试留痕），不进指标。",
+              "default": 3000
+            },
+            "chunk_ms": {
+              "type": "integer",
+              "description": "音频投喂分块（毫秒）。20 是豆包网关写明的分片节奏，也是与全双工任务对齐的那一项",
+              "default": 20
+            },
+            "fps": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "抽帧/推帧率。不给就按该家默认（`gemini_live` 1.0，其余 2.0）；`--sut all` 时逐家解析，实际值记在 `run_summary.fps_by_sut`。真值与模型看到的帧用同一个函数同一个值——换它就换了一份输入",
+              "default": null
+            },
+            "limit": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "只跑前 N 场",
+              "default": null
+            },
+            "re_evaluate": {
+              "type": "boolean",
+              "description": "重算已有指标（判据改了之后用）。**不跑被测系统**：`run_sut` 只核对产物、缺的被列出而不补跑，`evaluate` 只读盘上已有的 `turns.jsonl` 重算（零模型调用）；描述判分会对 `pending_judge` 的对**重调裁判**（花钱，配 `--no-describe` 关掉）。",
+              "default": false
+            },
+            "describe_speakers": {
+              "type": "boolean",
+              "description": "是否跑说话人描述判分（Step 2b，每对一次模型裁判调用）。关掉则归属与转写照出，描述那一项留空。",
+              "default": true
+            },
+            "interrupt_response": {
+              "type": "boolean",
+              "description": "服务端 VAD 判到用户开口时要不要取消正在生成的回复（omni / gpt 可配；豆包与 MOSS 是服务端自己的行为）。默认开——目标口径是自由会话 + 支持打断，产物里记 session.interrupts。关掉只用于对照。",
+              "default": true
+            },
+            "case_ids": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "只跑指定的 case（可重复的 `--case-id`）。小样要按场景挑、或补跑个别失败场次时用它；「只跑前 N 条」用 limit。",
+              "default": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "workflow__scene_response_bench",
+        "description": "按真实时间把一段第一视角音视频推给被测系统（音频 + 视频帧，同一个 extract_frames、同一个 fps），但**不给任何任务指令**——整场只有一段中立的现场描述，说什么、说不说都由它自己决定；再把它说出口的那句话交给 scene_response_judge 按细则打分（按细则量程：多数 0–3 四档，`translation` / `translation_segment` 为 0–2，`preset_segment` 为 0–5）。五个任务剖面共用这条链路，差别只在素材清单、系统提示词与裁判细则：proactive_service（主动服务，348 场）、social_norm（社会公约五个子类，405 场）、complex_request（复杂会话，150 场）、preset_service（预设指令服务，50 场多片段 gated session：一段委托 → 干扰来人 → 目标来访 → 按它实际问到的字段投放答案段 → 收尾）、translation（双向口语翻译，84 场：判翻译方向/忠实度、控制指令与待译内容是否分清）。与 perception_bench 的区别是那个判感知准不准；与 full_duplex_bench 的区别是那个只判时机，不看说得对不对。**邀请口径（per_beat / end_only / autonomous）随产物落盘、分行报数**：逐拍 commit 本身是一次「轮到你了」，会抬高开口率。多片段 session 另有四个进指纹的旋钮；逐段判分与整场分分行印不合并。 （workflow/execute；成本 expensive，模型调用 many）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "case_spec": {
+              "type": "string",
+              "description": "标准化 case 集目录（`data/cases/<评测线>`，目录即批次）；不给则按 task 取默认。case 的 `annotation` 带 scenario / expectation.should_intervene / judge_focus / rubric；多片段 session（PA/IR）另带 `sequence.clips`。"
+            },
+            "run_dir": {
+              "type": "string",
+              "description": "本次运行的输出目录（由 CLI 层按 --name/--start-time 解析）",
+              "default": null
+            },
+            "task": {
+              "type": "string",
+              "enum": [
+                "proactive_service",
+                "social_norm",
+                "complex_request",
+                "preset_service",
+                "translation"
+              ],
+              "description": "任务剖面：proactive_service=主动服务（干预率 + 平均干预分数）；social_norm=社会公约（五个子类各自平均，不合并）；complex_request=复杂会话（多人交替提要求、改口，回复要对得上剧本给定的终态真值；只支持 autonomous + --cue-mode audio）；preset_service=预设指令服务（守住一条委托：字段问齐、登记准确、等候与知会；多片段 gated session，按问到什么投放答案段）；translation=双向口语翻译（三个子任务各自平均：zh_en/zh_yue/multi_command，不合并；判语言方向、翻译忠实度、控制指令与待译内容是否分清）",
+              "default": "proactive_service"
+            },
+            "sut": {
+              "type": "string",
+              "enum": [
+                "dashscope_omni",
+                "doubao_duplex",
+                "moss_live",
+                "gpt_realtime",
+                "gemini_live",
+                "both",
+                "all",
+                "none"
+              ],
+              "description": "被测系统；all = 五家串行（MOSS 并发上限 = 1，F18）；none = 只摊素材不打模型也不打分（零模型调用，用来先检查标注）；gpt_realtime = Azure OpenAI GPT-Realtime-2.1",
+              "default": "dashscope_omni"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "被测模型 id；不给则按 sut 取默认（gemini_live → gemini-3.8-live）；gpt_realtime 下该参数表示 Azure deployment name，默认 GPT-Realtime-2.1",
+              "default": null
+            },
+            "instructions": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "覆盖内置的中立提示词。**五家必须用同一份**——产物里记 sha256，不一致时报告顶部直接告警「本批不可横向比较」",
+              "default": null
+            },
+            "beat_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "每拍时长，不给按 task 取默认（proactive_service / social_norm / translation 1500 ms；complex_request / preset_service 3000 ms）。C/D 素材只有 5–10 s，3 s 一拍只剩两三次机会",
+              "default": null
+            },
+            "chunk_ms": {
+              "type": "integer",
+              "description": "音频投喂分块（毫秒）。20 是豆包网关写明的分片节奏，也是与其它评测线对齐的那一项",
+              "default": 20
+            },
+            "fps": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "抽帧/推帧率。不给就按该家默认（`gemini_live` 1.0，其余 2.0）；`--sut all` 时逐家解析，实际值记在 `run_summary.fps_by_sut`。换 fps 就是换了一份输入，指纹会记进去",
+              "default": null
+            },
+            "window": {
+              "type": "string",
+              "enum": [
+                "per_beat",
+                "end_only",
+                "autonomous"
+              ],
+              "description": "邀请口径：per_beat=每拍到点给一次机会（commit + response.create）；end_only=整段输入放完才给一次；autonomous=任何时刻都不邀请，是否开口完全由服务端 VAD 判定（omni 用 server_vad，豆包不 commit，MOSS 本来如此）。三批不能合成一行——邀请本身会抬高开口率。**默认值 per_beat 不是推荐值**：各任务该用哪个见 docs/implementations/scene_window_policy.md（social_norm 用 autonomous；proactive_service 用 autonomous + end_only；complex_request 只支持 autonomous + cue-mode audio，传别的值会直接报错；preset_service 用 autonomous）。**`--cue-mode audio` 时这一项会被强制成 `autonomous`**（对所有剖面一致）：投了 cue 之后我方那条 commit 总在模型自己起轮之后才到，既没起到邀请作用，又落在生成中间截断回复。传进来的原值记在 meta.window_requested。",
+              "default": "per_beat"
+            },
+            "cue_mode": {
+              "type": "string",
+              "enum": [
+                "none",
+                "audio"
+              ],
+              "description": "问询口径。none=模式 1（自由决策，不投提示音）；audio=模式 2（素材末尾再投一段邀请语音：主动服务 / 社会公约为「现在轮到你了」，复杂任务为「总结下整个会话中，每个用户的诉求」，见 `PROFILES[...]['cue']`；走 push_audio 与素材同一条 16 kHz PCM16 上行链路）。**不用文本指令**：各家的文本指令通道不一致——豆包没有 response.create、MOSS 连注入用户文本的能力都没有、Gemini 的 clientContent 会打断生成并进对话历史，语音是唯一能让各家条件对齐的方式。两种模式的分数回答两个不同问题（自主开口率 vs 条件正确率），报告必须分节。**`cue_mode=audio` 会改 `window`**：投 cue 时 `window` 强制成 `autonomous`（`run.CUE_WINDOW`），与 `window` 参数非正交——见 `window` 参数的说明。`proactive_service` 与 `social_norm` 两个剖面各有模式 1 / 模式 2 两份系统提示词。",
+              "default": "none"
+            },
+            "cue": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "提示音文件路径（相对工程根）。不给则用 media/prompt_cue/now_your_turn_16k.wav。只在 cue_mode=audio 时生效；其 sha256 进会话指纹，换文件等于换了题面。",
+              "default": null
+            },
+            "limit": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "只跑前 N 场",
+              "default": null
+            },
+            "re_evaluate": {
+              "type": "boolean",
+              "description": "只重判、不重跑被测系统：复用已落盘的 001_cases / 002_replies，只补判「口径已变」（细则版本、cue 切分、判分对象任一变）或缺判定的场次。**不强制重判**已是当前口径的判定（重判调裁判、花钱，中断续跑不会整批重买）。与感知 / 物品感知线同名；那两条线是纯计算，同名开关会整批强制重算。",
+              "default": false
+            },
+            "regression_set": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "只跑这个回归集（data/regression_sets/<name>.json）里属于当前 task 的 case；改了 prompt / 驱动逻辑之后用它快速回归，不必跑全量",
+              "default": null
+            },
+            "gate": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "多片段 session 的分支决策方式：rule=关键词纯函数（可复现、零成本）/ model=preset_branch_gate 能力（每段一次调用、路径不可复现）。不给按任务剖面取默认（preset_service 为 model；rule 是零成本对照）。**必须进指纹**：两种方式的播放路径不同，逐段分数不能并列读。",
+              "default": null
+            },
+            "gate_model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "门控模型 id（只在 gate=model 时生效；不给用 preset_branch_gate 的配置默认）。换模型等于换题面，会进会话指纹。",
+              "default": null
+            },
+            "segment_settle": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "多片段 session 的段间收口口径：barge_in=3 s 静默即收（留打断，回复可能被截断）/ complete=等这一轮说完（上限 30 s，逐段判分要读完整回复）。不给按任务剖面取默认（preset_service 为 complete）。**必须进指纹**。",
+              "default": null
+            },
+            "max_rounds": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "多片段 session 的追问轮上限；不给按任务剖面取默认（preset_service 为 12，对齐源数据的 max_target_response_turns；其余用 sequence.MAX_ROUNDS=6）。",
+              "default": null
+            },
+            "summary_cue": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "末段总结语音的路径（相对工程根）。不给按任务剖面取默认（preset_service 为 media/prompt_cue/preset_summary_16k.wav；其余不投）。传空串表示关掉。它是**用户说的下一句**，不是 cue 那种「我方提示轮到你」，所以不复用 cue_mode。sha256 进指纹。",
+              "default": null
+            },
+            "exclude_ids": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "逗号分隔的 case_id，从本批排除。用于两种情形：素材本身坏掉（如无音轨，打包会整批失败）、以及重复或已被取代的 case。**排除了谁写进 `run_summary.excluded_ids`**——分母变了要看得见，不能悄悄少几场。",
+              "default": null
+            },
+            "no_judge": {
+              "type": "boolean",
+              "description": "只跑被测系统、不判分（两阶段跑批的第一阶段）。判分调裁判模型、与被测系统限流互不相干，一个 run 内「回复→判分」串行会让被测系统干等；拆开后回复链连续跑，判分另开进程用 --re-evaluate 补（它不重跑 SUT）。与 --re-evaluate 互斥。",
+              "default": false
+            },
+            "retry_transient": {
+              "type": "integer",
+              "description": "同一场**最多再试几次**（默认 0 = 不重试）。只对瞬态失败生效：配额/限流（DashScope `1007 Allocated quota exceeded`）、连接重置、DNS、超时、异常断连。确定性失败（`1009` 帧超限、鉴权错）不重试。",
+              "default": 0
+            },
+            "retry_backoff_s": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "首次重试前等几秒；第 n 次重试等 n 倍（线性退避）。不给就是 20 s——用到 DashScope 的分钟级限流窗口，等太短没有意义。",
+              "default": null
+            }
+          }
+        }
+      }
+    }
+  ]
+}

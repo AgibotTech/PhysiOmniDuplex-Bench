@@ -1,0 +1,111 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agibot/eval/schemas/case.object.schema.json",
+  "$comment": "物品感知线（object_perception）专用，2026-11-27 起。与 case.schema.json 的差别：没有 case 级 task；media 多一个 cue（尾部问句语音）；annotation 的真值是一个像素框 bbox_xyxy 与它所在帧的尺寸（**真值永远是像素**；模型答什么由评测线的坐标契约决定，2026-11-27 起是 0～1000 归一化，判据侧换算）。按评测线单独一份而不是放宽通用那份，理由与 case.fdb / case.perception 一致：放宽会让其余几条线也接受这些形状。目录一致性（case_id==文件名、eval_line==首段目录、subtask==父目录）与「框在帧内、x1<x2、y1<y2」这类跨字段约束表达不了，在 agibot/checks/cases.py 的 _check_object 里实现。校验器是 agibot/core/schema.py 的够用子集，不许 $ref / oneOf / anyOf / allOf / if。",
+  "title": "case (object_perception)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "version",
+    "case_id",
+    "eval_line",
+    "subtask",
+    "subset",
+    "media",
+    "annotation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["1"]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "本批数据的版本号。真值改写（框、物品名、query）必须升版本，纯新增 case 不升"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "必须等于文件名 stem。沿用源数据的 `<片段号>-q<序号>`（如 001-q1）；同一段视频最多被两条 query 共用"
+    },
+    "eval_line": {
+      "type": "string",
+      "enum": ["object_perception"]
+    },
+    "subtask": {
+      "type": "string",
+      "enum": ["object_perception"],
+      "description": "等于评测线名，case 文件直接放在 data/cases/object_perception/ 下"
+    },
+    "subset": {
+      "type": "string",
+      "enum": ["object_perception"],
+      "description": "报告分组单位"
+    },
+    "media": {
+      "type": "object",
+      "required": ["video", "cue"],
+      "additionalProperties": false,
+      "properties": {
+        "video": {
+          "type": "string",
+          "description": "源视频的相对路径（相对工程根）。**无音轨**：音频由跑批侧补静音，所以不能走 fdb_case_pack（它要求有音轨）"
+        },
+        "cue": {
+          "type": "string",
+          "description": "尾部 cue 的相对路径（相对工程根）：query 文本的 TTS 语音，接在视频之后投给模型"
+        },
+        "language": {
+          "type": "string",
+          "description": "query 的语言"
+        }
+      }
+    },
+    "annotation": {
+      "type": "object",
+      "required": ["query", "object_name", "bbox_xyxy", "frame"],
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "description": "问句原文（与 cue 语音同一句）。只供追溯与报告，**不喂给被测系统**：模型听到的是 cue"
+        },
+        "object_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "目标物品的人工命名，只供读结果的人看，不参与评分"
+        },
+        "bbox_xyxy": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {"type": "number", "minimum": 0},
+          "description": "真值框 [x1, y1, x2, y2]，**像素**（标注工具量的），原点在画面左上角，x2/y2 可等于帧宽/帧高。标在视频**解码末帧**上。注意与被测系统的契约不同：2026-11-27 起要求模型按 0～1000 归一化作答，判据用 `object_perception_bench.evaluate.norm_to_pixels` 换算回像素再算 IoU——**真值文件本身不跟着改**，换契约改的是「怎么读模型的答案」"
+        },
+        "frame": {
+          "type": "object",
+          "required": ["index", "width", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "index": {"type": "integer", "minimum": 0, "description": "真值所在帧的序号（从 0 起），等于总帧数 − 1"},
+            "width": {"type": "integer", "minimum": 1},
+            "height": {"type": "integer", "minimum": 1}
+          },
+          "description": "真值框所在的那一帧。跑批侧推给模型的画面必须与它同尺寸，否则框的坐标系对不上"
+        },
+        "scene": {
+          "type": ["string", "null"],
+          "description": "源数据的场景名，只供追溯"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "只供追溯，无运行期读者"
+    }
+  }
+}

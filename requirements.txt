@@ -1,0 +1,6 @@
+requests==2.32.5
+urllib3<2.0  # LibreSSL 2.8.3 兼容性：urllib3 2.x 要求 OpenSSL 1.1.1+
+websockets==12.0
+# face_box_gt 的人脸框真值。**必须是 4.x**：5.0.0 的 data 目录里一个 cascade 文件都没有，
+# 装上后 CascadeClassifier 永远是空的、静默检不出任何脸。
+opencv-python-headless==4.14.0.94

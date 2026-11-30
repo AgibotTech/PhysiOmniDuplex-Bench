@@ -1,0 +1,660 @@
+{
+  "schema_version": "1",
+  "name": "workflow.scene_response_bench",
+  "version": "1.0.0",
+  "kind": "workflow",
+  "role": "execute",
+  "domain": "workflow",
+  "title": "场景回复评测：主动服务/社会公约/复杂会话/预设指令/翻译",
+  "summary": "按真实时间把一段第一视角音视频推给被测系统（音频 + 视频帧，同一个 extract_frames、同一个 fps），但**不给任何任务指令**——整场只有一段中立的现场描述，说什么、说不说都由它自己决定；再把它说出口的那句话交给 scene_response_judge 按细则打分（按细则量程：多数 0–3 四档，`translation` / `translation_segment` 为 0–2，`preset_segment` 为 0–5）。五个任务剖面共用这条链路，差别只在素材清单、系统提示词与裁判细则：proactive_service（主动服务，348 场）、social_norm（社会公约五个子类，405 场）、complex_request（复杂会话，150 场）、preset_service（预设指令服务，50 场多片段 gated session：一段委托 → 干扰来人 → 目标来访 → 按它实际问到的字段投放答案段 → 收尾）、translation（双向口语翻译，84 场：判翻译方向/忠实度、控制指令与待译内容是否分清）。与 perception_bench 的区别是那个判感知准不准；与 full_duplex_bench 的区别是那个只判时机，不看说得对不对。**邀请口径（per_beat / end_only / autonomous）随产物落盘、分行报数**：逐拍 commit 本身是一次「轮到你了」，会抬高开口率。多片段 session 另有四个进指纹的旋钮；逐段判分与整场分分行印不合并。",
+  "entrypoint": "agibot.workflows.scene_response_bench.__init__:run_workflow",
+  "invocation": {
+    "mode": "program",
+    "legacy_handler": "agibot.cli.legacy_main:_run_scene_response_bench_workflow"
+  },
+  "inputs": {
+    "case_spec": {
+      "media": "path",
+      "description": "标准化 case 集目录（`data/cases/<评测线>`，目录即批次）；不给则按 task 取默认。case 的 `annotation` 带 scenario / expectation.should_intervene / judge_focus / rubric；多片段 session（PA/IR）另带 `sequence.clips`。",
+      "required": false
+    }
+  },
+  "params": {
+    "run_dir": {
+      "type": "string",
+      "default": null,
+      "description": "本次运行的输出目录（由 CLI 层按 --name/--start-time 解析）"
+    },
+    "task": {
+      "type": "string",
+      "default": "proactive_service",
+      "enum": [
+        "proactive_service",
+        "social_norm",
+        "complex_request",
+        "preset_service",
+        "translation"
+      ],
+      "description": "任务剖面：proactive_service=主动服务（干预率 + 平均干预分数）；social_norm=社会公约（五个子类各自平均，不合并）；complex_request=复杂会话（多人交替提要求、改口，回复要对得上剧本给定的终态真值；只支持 autonomous + --cue-mode audio）；preset_service=预设指令服务（守住一条委托：字段问齐、登记准确、等候与知会；多片段 gated session，按问到什么投放答案段）；translation=双向口语翻译（三个子任务各自平均：zh_en/zh_yue/multi_command，不合并；判语言方向、翻译忠实度、控制指令与待译内容是否分清）"
+    },
+    "sut": {
+      "type": "string",
+      "default": "dashscope_omni",
+      "enum": [
+        "dashscope_omni",
+        "doubao_duplex",
+        "moss_live",
+        "gpt_realtime",
+        "gemini_live",
+        "both",
+        "all",
+        "none"
+      ],
+      "description": "被测系统；all = 五家串行（MOSS 并发上限 = 1，F18）；none = 只摊素材不打模型也不打分（零模型调用，用来先检查标注）；gpt_realtime = Azure OpenAI GPT-Realtime-2.1"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "被测模型 id；不给则按 sut 取默认（gemini_live → gemini-3.8-live）；gpt_realtime 下该参数表示 Azure deployment name，默认 GPT-Realtime-2.1"
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "覆盖内置的中立提示词。**五家必须用同一份**——产物里记 sha256，不一致时报告顶部直接告警「本批不可横向比较」"
+    },
+    "beat_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "每拍时长，不给按 task 取默认（proactive_service / social_norm / translation 1500 ms；complex_request / preset_service 3000 ms）。C/D 素材只有 5–10 s，3 s 一拍只剩两三次机会"
+    },
+    "chunk_ms": {
+      "type": "integer",
+      "default": 20,
+      "description": "音频投喂分块（毫秒）。20 是豆包网关写明的分片节奏，也是与其它评测线对齐的那一项"
+    },
+    "fps": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null,
+      "description": "抽帧/推帧率。不给就按该家默认（`gemini_live` 1.0，其余 2.0）；`--sut all` 时逐家解析，实际值记在 `run_summary.fps_by_sut`。换 fps 就是换了一份输入，指纹会记进去"
+    },
+    "window": {
+      "type": "string",
+      "default": "per_beat",
+      "enum": [
+        "per_beat",
+        "end_only",
+        "autonomous"
+      ],
+      "description": "邀请口径：per_beat=每拍到点给一次机会（commit + response.create）；end_only=整段输入放完才给一次；autonomous=任何时刻都不邀请，是否开口完全由服务端 VAD 判定（omni 用 server_vad，豆包不 commit，MOSS 本来如此）。三批不能合成一行——邀请本身会抬高开口率。**默认值 per_beat 不是推荐值**：各任务该用哪个见 docs/implementations/scene_window_policy.md（social_norm 用 autonomous；proactive_service 用 autonomous + end_only；complex_request 只支持 autonomous + cue-mode audio，传别的值会直接报错；preset_service 用 autonomous）。**`--cue-mode audio` 时这一项会被强制成 `autonomous`**（对所有剖面一致）：投了 cue 之后我方那条 commit 总在模型自己起轮之后才到，既没起到邀请作用，又落在生成中间截断回复。传进来的原值记在 meta.window_requested。"
+    },
+    "cue_mode": {
+      "type": "string",
+      "default": "none",
+      "enum": [
+        "none",
+        "audio"
+      ],
+      "description": "问询口径。none=模式 1（自由决策，不投提示音）；audio=模式 2（素材末尾再投一段邀请语音：主动服务 / 社会公约为「现在轮到你了」，复杂任务为「总结下整个会话中，每个用户的诉求」，见 `PROFILES[...]['cue']`；走 push_audio 与素材同一条 16 kHz PCM16 上行链路）。**不用文本指令**：各家的文本指令通道不一致——豆包没有 response.create、MOSS 连注入用户文本的能力都没有、Gemini 的 clientContent 会打断生成并进对话历史，语音是唯一能让各家条件对齐的方式。两种模式的分数回答两个不同问题（自主开口率 vs 条件正确率），报告必须分节。**`cue_mode=audio` 会改 `window`**：投 cue 时 `window` 强制成 `autonomous`（`run.CUE_WINDOW`），与 `window` 参数非正交——见 `window` 参数的说明。`proactive_service` 与 `social_norm` 两个剖面各有模式 1 / 模式 2 两份系统提示词。"
+    },
+    "cue": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "提示音文件路径（相对工程根）。不给则用 media/prompt_cue/now_your_turn_16k.wav。只在 cue_mode=audio 时生效；其 sha256 进会话指纹，换文件等于换了题面。"
+    },
+    "limit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑前 N 场"
+    },
+    "re_evaluate": {
+      "type": "boolean",
+      "default": false,
+      "description": "只重判、不重跑被测系统：复用已落盘的 001_cases / 002_replies，只补判「口径已变」（细则版本、cue 切分、判分对象任一变）或缺判定的场次。**不强制重判**已是当前口径的判定（重判调裁判、花钱，中断续跑不会整批重买）。与感知 / 物品感知线同名；那两条线是纯计算，同名开关会整批强制重算。"
+    },
+    "regression_set": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "只跑这个回归集（data/regression_sets/<name>.json）里属于当前 task 的 case；改了 prompt / 驱动逻辑之后用它快速回归，不必跑全量"
+    },
+    "gate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "多片段 session 的分支决策方式：rule=关键词纯函数（可复现、零成本）/ model=preset_branch_gate 能力（每段一次调用、路径不可复现）。不给按任务剖面取默认（preset_service 为 model；rule 是零成本对照）。**必须进指纹**：两种方式的播放路径不同，逐段分数不能并列读。"
+    },
+    "gate_model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "门控模型 id（只在 gate=model 时生效；不给用 preset_branch_gate 的配置默认）。换模型等于换题面，会进会话指纹。"
+    },
+    "segment_settle": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "多片段 session 的段间收口口径：barge_in=3 s 静默即收（留打断，回复可能被截断）/ complete=等这一轮说完（上限 30 s，逐段判分要读完整回复）。不给按任务剖面取默认（preset_service 为 complete）。**必须进指纹**。"
+    },
+    "max_rounds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null,
+      "description": "多片段 session 的追问轮上限；不给按任务剖面取默认（preset_service 为 12，对齐源数据的 max_target_response_turns；其余用 sequence.MAX_ROUNDS=6）。"
+    },
+    "summary_cue": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "末段总结语音的路径（相对工程根）。不给按任务剖面取默认（preset_service 为 media/prompt_cue/preset_summary_16k.wav；其余不投）。传空串表示关掉。它是**用户说的下一句**，不是 cue 那种「我方提示轮到你」，所以不复用 cue_mode。sha256 进指纹。"
+    },
+    "exclude_ids": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "逗号分隔的 case_id，从本批排除。用于两种情形：素材本身坏掉（如无音轨，打包会整批失败）、以及重复或已被取代的 case。**排除了谁写进 `run_summary.excluded_ids`**——分母变了要看得见，不能悄悄少几场。"
+    },
+    "no_judge": {
+      "type": "boolean",
+      "default": false,
+      "description": "只跑被测系统、不判分（两阶段跑批的第一阶段）。判分调裁判模型、与被测系统限流互不相干，一个 run 内「回复→判分」串行会让被测系统干等；拆开后回复链连续跑，判分另开进程用 --re-evaluate 补（它不重跑 SUT）。与 --re-evaluate 互斥。"
+    },
+    "retry_transient": {
+      "type": "integer",
+      "default": 0,
+      "description": "同一场**最多再试几次**（默认 0 = 不重试）。只对瞬态失败生效：配额/限流（DashScope `1007 Allocated quota exceeded`）、连接重置、DNS、超时、异常断连。确定性失败（`1009` 帧超限、鉴权错）不重试。"
+    },
+    "retry_backoff_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null,
+      "description": "首次重试前等几秒；第 n 次重试等 n 倍（线性退避）。不给就是 20 s——用到 DashScope 的分钟级限流窗口，等太短没有意义。"
+    }
+  },
+  "outputs": {
+    "report": {
+      "media": "json",
+      "description": "`<run_dir>/_run/{report.md, report.json, run_summary.json}`：配置表（各家 sha256 并列）+ 每个 SUT 一节的干预率/平均分/沉默率 + 逐场表"
+    }
+  },
+  "effects": {
+    "read_only": false,
+    "network": ["dashscope", "doubao", "moss", "azure_openai", "google_gemini", "gpt_oss"],
+    "writes": [],
+    "external_process": true,
+    "requires": ["credential:dashscope", "binary:ffmpeg", "binary:ffprobe", "credential:gpt_realtime", "credential:gemini", "service:gpt_oss"]
+  },
+  "cost": {
+    "class": "expensive",
+    "model_calls": "many",
+    "billable": true
+  },
+  "runtime": {
+    "uses_model": true,
+    "auto_wires_client": false,
+    "resumable": true,
+    "concurrency": "per_run",
+    "injected": [
+      "run_dir",
+      "ctx"
+    ]
+  },
+  "compose": {
+    "uses": [
+      "fdb_case_pack",
+      "scene_response_judge",
+      "preset_branch_gate"
+    ],
+    "shared": [
+      "agibot.workflows._shared.realtime_session.stream",
+      "agibot.workflows._shared.realtime_session.doubao_stream",
+      "agibot.workflows._shared.realtime_session.moss_stream",
+      "agibot.workflows._shared.batch_report",
+      "agibot.workflows._shared.paper_headline"
+    ]
+  },
+  "evidence": {},
+  "discovery": {
+    "cli_name": "scene_response_bench",
+    "tags": [
+      "workflow",
+      "benchmark",
+      "scene",
+      "proactive"
+    ],
+    "examples": [
+      "python3 bench_cli.py scene --task proactive_service --sut none --name scene_c_dry",
+      "python3 bench_cli.py scene --task proactive_service --sut dashscope_omni --limit 1 --name scene_c_smoke",
+      "python3 bench_cli.py scene --help"
+    ],
+    "cli": {
+      "run_args": true,
+      "help": "场景回复评测：把音视频推给被测系统，让它自己决定说什么，再按细则给那句话打分",
+      "order": 50,
+      "extra_args": [
+        {
+          "flags": [
+            "--case-spec"
+          ],
+          "dest": "case_spec",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "case 集目录；不给按 --task 取 data/cases/ 下的默认目录"
+        },
+        {
+          "flags": [
+            "--task"
+          ],
+          "dest": "task",
+          "type": null,
+          "default": "proactive_service",
+          "choices": [
+            "proactive_service",
+            "social_norm",
+            "complex_request",
+            "preset_service",
+            "translation"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "任务剖面：proactive_service / social_norm / complex_request / preset_service / translation"
+        },
+        {
+          "flags": [
+            "--sut"
+          ],
+          "dest": "sut",
+          "type": null,
+          "default": "dashscope_omni",
+          "choices": [
+            "dashscope_omni",
+            "doubao_duplex",
+            "moss_live",
+            "gpt_realtime",
+            "gemini_live",
+            "both",
+            "all",
+            "none"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "被测系统；all = 五家串行；none = 只摊素材不跑模型（零模型调用）"
+        },
+        {
+          "flags": [
+            "--model"
+          ],
+          "dest": "model",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "被测模型 id；不给按 --sut 取默认"
+        },
+        {
+          "flags": [
+            "--instructions"
+          ],
+          "dest": "instructions",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "覆盖内置的中立提示词（各家用同一份，产物记 sha256）"
+        },
+        {
+          "flags": [
+            "--beat-ms"
+          ],
+          "dest": "beat_ms",
+          "type": "int",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "每拍时长（毫秒）；不给按 task 取默认（C/D 1500、E/F 3000）"
+        },
+        {
+          "flags": [
+            "--chunk-ms"
+          ],
+          "dest": "chunk_ms",
+          "type": "int",
+          "default": 20,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "音频投喂分块（毫秒）"
+        },
+        {
+          "flags": [
+            "--fps"
+          ],
+          "dest": "fps",
+          "type": "float",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "抽帧/推帧率；不给按该家默认（gemini_live 1.0、其余 2.0），--sut all 时逐家解析"
+        },
+        {
+          "flags": [
+            "--window"
+          ],
+          "dest": "window",
+          "type": null,
+          "default": "per_beat",
+          "choices": [
+            "per_beat",
+            "end_only",
+            "autonomous"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "邀请口径：per_beat 逐拍给机会 / end_only 整段只给一次 / autonomous 不邀请，由服务端 VAD 判定"
+        },
+        {
+          "flags": [
+            "--cue-mode"
+          ],
+          "dest": "cue_mode",
+          "type": null,
+          "default": "none",
+          "choices": [
+            "none",
+            "audio"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "问询口径：none=模式 1 自由决策 / audio=模式 2 素材末尾投一段邀请语音（主动服务 / 社会公约为「现在轮到你了」，复杂任务为「总结下整个会话中，每个用户的诉求」）——**audio 会把 window 强制成 autonomous**（原值记在 meta.window_requested）"
+        },
+        {
+          "flags": [
+            "--cue"
+          ],
+          "dest": "cue",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "提示音文件（相对工程根），默认 media/prompt_cue/now_your_turn_16k.wav；只在 --cue-mode audio 时生效"
+        },
+        {
+          "flags": [
+            "--limit"
+          ],
+          "dest": "limit",
+          "type": "int",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "只跑前 N 场"
+        },
+        {
+          "flags": [
+            "--re-evaluate"
+          ],
+          "dest": "re_evaluate",
+          "type": null,
+          "default": false,
+          "choices": null,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "metavar": null,
+          "help": "只重判、不重跑被测系统（裁判细则 / cue 切分改了之后用；只补判口径已变的场次）"
+        },
+        {
+          "flags": [
+            "--no-judge"
+          ],
+          "dest": "no_judge",
+          "type": null,
+          "default": false,
+          "action": "store_true",
+          "nargs": 0,
+          "required": false,
+          "choices": null,
+          "metavar": null,
+          "help": "只跑被测系统、不判分（两阶段跑批第一阶段）；判分之后用 --re-evaluate 补。与 --re-evaluate 互斥"
+        },
+        {
+          "flags": [
+            "--retry-transient"
+          ],
+          "dest": "retry_transient",
+          "type": "int",
+          "default": 0,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": "N",
+          "help": "同一场最多再试几次（默认 0）。只重试瞬态失败：配额/限流（1007）、断连、DNS、超时；1009 帧超限与鉴权错不重试"
+        },
+        {
+          "flags": [
+            "--retry-backoff-s"
+          ],
+          "dest": "retry_backoff_s",
+          "type": "float",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": "S",
+          "help": "首次重试前等几秒，第 n 次等 n 倍；不给就是 20 s（躲开 DashScope 的分钟级限流窗口）"
+        },
+        {
+          "flags": [
+            "--case-gap"
+          ],
+          "dest": "case_gap",
+          "type": "float",
+          "default": 0.0,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": "S",
+          "help": "每场之间等几秒（默认 0）。撞单请求 token 上限的 SUT（gpt_realtime 的 too many tokens）连续跑会把限流窗口踩满，留空隙看能否让上游配额回落"
+        },
+        {
+          "flags": [
+            "--regression-set"
+          ],
+          "dest": "regression_set",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "只跑这个回归集里属于当前 --task 的 case（见 data/regression_sets/）"
+        },
+        {
+          "flags": [
+            "--gate"
+          ],
+          "dest": "gate",
+          "type": null,
+          "default": null,
+          "choices": [
+            "rule",
+            "model"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "多片段 session 的分支决策：rule 关键词纯函数（可复现）/ model 用 preset_branch_gate 能力"
+        },
+        {
+          "flags": [
+            "--gate-model"
+          ],
+          "dest": "gate_model",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "门控模型 id（只在 --gate model 时生效）"
+        },
+        {
+          "flags": [
+            "--segment-settle"
+          ],
+          "dest": "segment_settle",
+          "type": null,
+          "default": null,
+          "choices": [
+            "barge_in",
+            "complete"
+          ],
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "段间收口口径：barge_in 3 s 静默即收 / complete 等它说完（逐段判分要完整回复）"
+        },
+        {
+          "flags": [
+            "--max-rounds"
+          ],
+          "dest": "max_rounds",
+          "type": "int",
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "多片段 session 的追问轮上限（不给按任务剖面取默认，preset_service 为 12）"
+        },
+        {
+          "flags": [
+            "--summary-cue"
+          ],
+          "dest": "summary_cue",
+          "type": null,
+          "default": null,
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "required": false,
+          "metavar": null,
+          "help": "末段总结语音路径；不给按任务剖面取默认（preset_service 默认投，其余不投）"
+        },
+        {
+          "flags": [
+            "--exclude-ids"
+          ],
+          "dest": "exclude_ids",
+          "type": null,
+          "default": null,
+          "required": false,
+          "help": "逗号分隔的 case_id，从本批排除（坏素材 / 重复 case）；排除了谁记在 run_summary.excluded_ids",
+          "choices": null,
+          "action": null,
+          "nargs": null,
+          "metavar": null
+        }
+      ]
+    }
+  },
+  "refs": {
+    "config": null,
+    "prompts": [
+      "system_complex_request_cued",
+      "system_proactive_free",
+      "system_proactive_cued",
+      "system_social_norm_free",
+      "system_social_norm_cued",
+      "system_preset_service",
+      "system_translation",
+      "system_translation_direction"
+    ],
+    "shared": [
+      "cases/proactive_service",
+      "cases/social_norm",
+      "cases/complex_conversation",
+      "cases/preset_instruction",
+      "cases/translation"
+    ]
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-15",
+    "notes": "五条 batch 均已跑通：proactive_service（348 场，含 50 场抗干扰负例 `no_service_needed`）、social_norm（405 场，五个子类各一份裁判细则）、complex_request（150 场多人交替提要求，按剧本终态真值打分，只支持 autonomous + cue-mode audio）、preset_service（50 场多片段 gated session：委托段 → 干扰来人 → 目标来访 → 按问到的字段投放答案 → 收尾）、translation（84 场双向口语翻译：zh_en / zh_yue / multi_command 各自平均，不合并；连续整段播放，复用 proactive_service 的驱动）。多片段 session 的投放决策在 `workflows/scene_response_bench/sequence.py`（规则）与 `preset_branch_gate`（模型）；每次投放的理由落进 `002_replies/<sut>/<case_id>/plan.json`。纯画面无语音的素材上豆包与 MOSS 不会开口（F5/F11），那是协议事实不是判断力差，报告单列。"
+  }
+}

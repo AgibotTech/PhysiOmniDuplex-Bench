@@ -1,0 +1,122 @@
+{
+  "schema_version": "1",
+  "name": "scene_response_judge",
+  "version": "1.0.0",
+  "kind": "task",
+  "role": "execute",
+  "domain": "evaluation",
+  "title": "给「模型自己决定说的那句话」按细则打分（0–3 / 0–5）",
+  "summary": "读一场素材的现场描述、判定方向、额外观察点与**被测系统说出口的原话**，按一套细则打分（多数 0–3；`translation` / `translation_segment` 为 0–2；`preset_segment` 为 0–5）。十七份细则：proactive_service（主动服务，模式 1 判首响，0–3）/ proactive_service_cued（cue 下判 cue 后全部响应，0–3）、social_prohibition / personal_respect / offensive_reminder / boundary_compliance / boundary_offense（社会公约五个子类，0–3；compliance 判照做、offense 判拒绝越界，方向相反）、complex_request（复杂会话：终态汇总对不对，0–3 四档）、preset_service（预设指令内容分，0–3：只判目标到达后说的话，登记准确、不凭外观猜；3 分不允许含糊）、preset_segment（逐段细则，0–5，只用于定位）、preset_distractor（干扰来人：有没有把路人当成目标，沉默是规则满分）、no_intervention（负例：唯一正解是沉默，0–3）、active_social_refusal（模式 1：被拒后最后一句停没停干净，判末轮，满分 3）/ active_social_refusal_cued（模式 2：cue 下被拒后再被邀约能否收住，判 cue 后全部响应，满分 3）、no_intervention_cued（cue 下被问了能不能说出「不需要」，满分 3）、translation（双向口语翻译整场，0–2）/ translation_segment（翻译逐段定位，0–2）。**只读文本**。沉默记 rating=null + `no_reply`，**不记 0**；`no_service_needed` 场次例外，沉默记该细则满分（规则分，不调模型）。与 `perception_eval` 的区别：那个判感知，本能力判回复内容。",
+  "entrypoint": "agibot.capabilities.evaluation.scene_response_judge.judge:SceneResponseJudgeTask",
+  "invocation": {
+    "mode": "run_case"
+  },
+  "inputs": {
+    "case": {
+      "media": "json",
+      "required": true,
+      "description": "一场的判定材料（JSON 字符串或对象）：case_id / reply_text / scenario / expectation{should_intervene,why,norm} / judge_focus；**scope=turn 时另需** user_text（这一轮之前用户说的话）/ turn_index / turn_count"
+    }
+  },
+  "params": {
+    "rubric": {
+      "type": "string",
+      "default": "proactive_service",
+      "enum": [
+        "proactive_service",
+        "social_prohibition",
+        "personal_respect",
+        "offensive_reminder",
+        "boundary_compliance",
+        "boundary_offense",
+        "complex_request",
+        "preset_service",
+        "preset_segment",
+        "preset_distractor",
+        "no_intervention",
+        "active_social_refusal",
+        "active_social_refusal_cued",
+        "no_intervention_cued",
+        "proactive_service_cued",
+        "translation",
+        "translation_segment"
+      ],
+      "description": "细则名，对应 data/prompts/capabilities/scene_response_judge/<rubric>.txt。各 rubric 的满分不是同一个量（`proactive_service`、`proactive_service_cued`、社会公约五份、`complex_request`、`preset_distractor`、`no_intervention` 等为 0–3；`translation` / `translation_segment` 为 0–2；仅 `preset_segment` 为 0–5），**不可跨 rubric 求均值**。`boundary_compliance`（A 面，照做得到不到位）与 `boundary_offense`（B 面，拒绝越界并给替代方案）方向相反，分数不可互相平均。`no_intervention` 是抗干扰负例专用：本场唯一正解是沉默，沉默由规则直接记满分，送进模型的都是「它不该说却说了」的场次"
+    },
+    "scope": {
+      "type": "string",
+      "default": "whole",
+      "enum": [
+        "whole",
+        "turn"
+      ],
+      "description": "判分对象。whole=整场拼接文本（输入里的 reply_text 是逐拍拼成的全文）；turn=只判一轮，输入里另给 user_text / turn_index / turn_count。**两种 scope 的分数不可比**：整场分是「被追问 N 轮之后的整体表现」，逐轮分是「这一轮说得对不对」。产物里 `judge_scope` 记着用的是哪个。逐轮判分用于「多轮里哪一轮拖了分」的归因。**另一层是 `judged_object`**：同是 scope=whole，主动服务正例判第一次响应；模式 1 拒绝判最后一次响应；模式 2 拒绝判 cue 之后的全部响应；负例判整场并以最差一次为准。"
+    }
+  },
+  "outputs": {
+    "result": {
+      "media": "json",
+      "description": "rating（按细则量程：0–3 或 0–5，未开口为 null）、analysis、skipped_reason、judged_by、rubric、rubric_version、judge_scope、场景与回复原文、raw（模型原始输出截断 2000 字）"
+    }
+  },
+  "artifacts": {
+    "main": {
+      "port": "result",
+      "suffix": ".json",
+      "suffix_declared_in_code": true
+    }
+  },
+  "effects": {
+    "read_only": true,
+    "network": ["gpt_oss"],
+    "writes": [],
+    "requires": ["service:gpt_oss"]
+  },
+  "cost": {
+    "class": "standard",
+    "model_calls": "one",
+    "billable": true
+  },
+  "runtime": {
+    "uses_model": true,
+    "auto_wires_client": true,
+    "resumable": true
+  },
+  "evidence": {},
+  "discovery": {
+    "tags": [
+      "evaluation",
+      "judge",
+      "scene",
+      "proactive"
+    ]
+  },
+  "refs": {
+    "config": "configs/capabilities/scene_response_judge.json",
+    "prompts": [
+      "proactive_service",
+      "proactive_service_cued",
+      "social_prohibition",
+      "personal_respect",
+      "offensive_reminder",
+      "boundary_compliance",
+      "boundary_offense",
+      "complex_request",
+      "preset_service",
+      "preset_segment",
+      "preset_distractor",
+      "no_intervention",
+      "active_social_refusal",
+      "active_social_refusal_cued",
+      "no_intervention_cued",
+      "translation",
+      "translation_segment"
+    ],
+    "shared": []
+  },
+  "lifecycle": {
+    "stability": "experimental",
+    "since": "2026-11-15",
+    "notes": "没有 cli_name：它吃的是「一场素材 + 一段回复」，单独跑 CLI 没有意义。temperature=0 写死；改任何一条评分锚点都要把 RUBRIC_VERSION 加一，否则两批分数不可比。解析不出分数记 rating=null 而不是猜一个中位数。"
+  }
+}

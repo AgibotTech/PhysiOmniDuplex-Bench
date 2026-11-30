@@ -1,0 +1,4 @@
+{
+  "$comment": "perception_eval 全确定性：三项指标都由 beats.jsonl + 真值 JSON 算出，零模型调用。IoU 与 CER 分别复用 core/media/geometry.py 与 core/text/metrics.py。",
+  "model_params": {}
+}

@@ -1,0 +1,4 @@
+{
+  "model_params": {},
+  "$comment": "本能力零模型调用、纯 ffmpeg。BaseTask 在 needs_model=False 时仍读配置，空对象合法。ffmpeg 缺失时 ffmpeg.require 直接抛错，不降级——静默产出 0 字节 mp4 是最坏的失败。"
+}
