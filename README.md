@@ -308,7 +308,7 @@ identification only.
    title   = {PhysiOmniDuplex-Bench:A benchmark for embodied interactive agents in real-world physical environments},
    author   = {AgiBot},
   year   = {2026},
-  url    = {https://github.com/AgibotTech/PhysiOmniDuplex-Bench}
+  url    = {https://arxiv.org/abs/2611.40424}
 }
 ```
 
